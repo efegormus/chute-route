@@ -44,6 +44,14 @@
     return { stops, back: d };
   }
 
+  /* Seats taken by everyone who would fly back. Same rule as sail, without building the stop list: the solver asks this constantly */
+  function stuck(d, f) {
+    let a = 0, b = d.length, n = 0;
+    for (const c of f.route) if (f.t === 'C') { while (a < b && d[a].c === c) a++; } else while (b > a && d[b - 1].c === c) b--;
+    for (; a < b; a++) n += d[a].w;
+    return n;
+  }
+
   /* The passenger at the front of queue i, with their hand-in-hand partner if any */
   function group(s, i) {
     if (locked(s, i)) return { why: 'cat' };
@@ -122,12 +130,12 @@
       const go = s => {
         if (s.over) return s.over === 'win' && s.waste <= cap;
         if (++nodes > limit) return false;
-        const stuck = ferry(s) ? weight(sail(s.deck, ferry(s)).back) : 0;
-        if (s.waste + stuck > cap) return false;
+        const lost = s.waste + stuck(s.deck, ferry(s));
+        if (lost > cap) return false;
         const k = key(s);
         if (dead.has(k)) return false;
         const list = moves(s);
-        if (s.waste + stuck + free(s) <= cap) list.push({ h: 1 });
+        if (lost + free(s) <= cap) list.push({ h: 1 });
         for (const m of list) {
           path.push(m);
           if (go(play(s, m).s)) return true;
@@ -149,11 +157,11 @@
     while (!s.over && n++ < 300) {
       const list = moves(s), f = ferry(s);
       if (!list.length) { s = play(s, { h: 1 }).s; continue; }
-      const now = weight(sail(s.deck, f).back);
+      const now = stuck(s.deck, f);
       const far = p => { const i = f.route.indexOf(p.c); return f.t === 'C' ? f.route.length - i : i; };
       const scored = list.map(m => {
         const who = can(s, m).who;
-        return { m, hurt: weight(sail(s.deck.concat(who), f).back) - now, far: Math.min(...who.map(far)) };
+        return { m, hurt: stuck(s.deck.concat(who), f) - now, far: Math.min(...who.map(far)) };
       });
       let pick = scored.filter(x => x.hurt <= 0);
       if (!pick.length) pick = scored;
