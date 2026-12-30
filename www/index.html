@@ -35,15 +35,14 @@
 </main>
 
 <dialog id="map" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>World tour</h2><span id="mStars" class="stars"></span></header><div id="mList"></div></dialog>
-<dialog id="fleet" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>Hangar</h2><span id="fStars" class="stars"></span></header><div id="fList"></div></dialog>
+<dialog id="fleet" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>Hangar</h2><span id="fStars" class="stars"></span></header><div id="fOffer"></div><div id="fList"></div></dialog>
 <dialog id="pass" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>Passport</h2><span id="pTotal" class="stars"></span></header><p class="note">Every traveler you bring home counts. Collect bronze, silver and gold stamps.</p><div id="pList"></div><h3 class="tw">Missions</h3><p class="note">Each mission pays three stars. Progress counts when you win a level.</p><ul id="mis"></ul></dialog>
 <dialog id="set" class="card"><h2>Settings</h2>
   <label>Sound effects<input type="checkbox" id="sSnd" role="switch"></label>
   <label>Music<input type="checkbox" id="sMus" role="switch"></label>
   <label>Fast flights<input type="checkbox" id="sFast" role="switch"></label>
   <label>Vibration<input type="checkbox" id="sHap" role="switch"></label>
-  <label>Unlock all levels<input type="checkbox" id="sAll" role="switch"></label>
-  <button id="sHow">How to play</button><button id="sRe">Restart level</button><button class="big" data-close>Continue</button><button id="sWipe" class="quiet">Reset progress</button></dialog>
+  <button id="sHow">How to play</button><button id="sRe">Restart level</button><button class="big" data-close>Continue</button><button id="sBack" class="quiet" hidden>Restore purchases</button><button id="sWipe" class="quiet">Reset progress</button><a id="sPriv" href="privacy.html">Privacy policy</a></dialog>
 <dialog id="how" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>How to play</h2><span class="stars"></span></header><div id="hList"></div></dialog>
 <dialog id="daily" class="card"><h2>Daily flight</h2><p id="dDate"></p>
   <p>A new puzzle every day, the same one for everyone. Its stars count toward new planes in the hangar.</p>
@@ -56,6 +55,7 @@
 <script charset="utf-8" src="art.js"></script>
 <script charset="utf-8" src="audio.js"></script>
 <script charset="utf-8" src="native.js"></script>
+<script charset="utf-8" src="shop.js"></script>
 <script charset="utf-8" src="game.js"></script>
 </body>
 </html>

@@ -42,7 +42,8 @@ const MISSIONS = [
   { id: 'clock', name: 'On the dot', text: 'Get 8 travelers with a clock home', goal: 8, val: () => stat('clock') },
   { id: 'legend', name: 'Sky legend', text: 'Bring 600 travelers home', goal: 600, val: () => stat('home') }
 ];
-const nextPlane = () => { const t = total(); return A.SKINS.find(k => k.need > t); };
+const Shop = window.Shop, nextPlane = () => { const t = total(); return Shop.own.planes ? undefined : A.SKINS.find(k => k.need > t); };
+const skin = () => { const k = A.SKINS[D.skin]; return k && (k.need <= total() || Shop.own.planes) ? k : A.SKINS[0]; };
 
 /* ---------- Levels ---------- */
 function unpack(r) {
@@ -167,25 +168,27 @@ function begin(n, daily, cur) {
 /* A half-played story level and the daily are kept apart */
 const keep = v => { if (day) D.curD = v; else D.cur = v; };
 const store = () => { if (mode === 'play' && !day && !path.length && D.cur && D.cur.n !== no && D.cur.path.length) return save(); /* only looking: keep the other half-played level */ keep(mode === 'play' && !st.over ? { n: no, day, path, h: hinted, x: undone, v: LV } : null); save(); };
+/* Each twist is explained once, with its picture, wherever the player first meets it (skipping ahead and the daily included) */
+const LESSON = {
+  bags: [5, 0, 'Whoa, big suitcase! Travelers with luggage take two seats.'],
+  umb: [10, 1, 'You only see who’s under an umbrella when they reach the front of the line.'],
+  cats: [14, 2, 'Shh, the cat’s asleep. Its tag says how many more planes have to leave before it wakes up.'],
+  pairs: [20, 3, 'Travelers joined by a heart board together, once both are at the front. The one you tap goes in first.'],
+  car: [25, 4, 'Meet the cargo plane! You board at the nose and jump from the tail. So here it’s first in, first out.'],
+  clock: [30, 5, 'Tight connection! The clock shows how many flights that traveler has left. Get them home in time.']
+};
 function intro(n, daily) {
-  if (daily) { // explain today's twist to anyone who hasn't met it in the story yet
-    const all = lv.q.flat(), has = { bags: all.some(p => p.w > 1), umb: all.some(p => p.u), cats: lv.cat.some(x => x), pairs: all.some(p => p.l), car: lv.f.some(f => f.t === 'C'), clock: all.some(p => p.d) };
-    return [['bags', 5, 'Travelers with a suitcase take two seats.'], ['umb', 10, 'You only see who’s under an umbrella when they reach the front.'], ['cats', 14, 'A sleeping cat blocks its line. The tag says how many more planes have to leave.'], ['pairs', 20, 'Travelers holding hands board together, once both are at the front.'], ['car', 25, 'On the orange cargo plane the rule flips: first in, first out.'], ['clock', 30, 'A clock shows how many flights that traveler has to get home.']].filter(([k, n]) => has[k] && D.open <= n).map(x => x[2]);
-  }
-  return {
+  const all = lv.q.flat(), has = { bags: all.some(p => p.w > 1), umb: all.some(p => p.u), cats: lv.cat.some(x => x), pairs: all.some(p => p.l), car: lv.f.some(f => f.t === 'C'), clock: all.some(p => p.d) }, out = daily ? [] : ({
     0: ['Hi, I’m Captain Gus! Look at the route at the top. We fly to Tokyo first, then Cairo.', 'One rule: last in, first out! So board the Cairo travelers first and keep the door free for Tokyo.'],
     1: ['If someone’s way out is blocked, they can’t jump. They fly back with us and cost you a life.', 'Boarded the wrong person? Tap them on the plane and they’ll step off.'],
     3: ['The small cards at the top are the next planes. Their routes differ, so think one flight ahead.'],
-    5: ['Whoa, big suitcase! Travelers with luggage take two seats.'],
     6: ['The red button takes off before the plane is full. Every empty seat costs a life, though.'],
-    10: ['It’s raining! You only see who’s under an umbrella when they reach the front of the line.'],
-    14: ['Shh, the cat’s asleep. Its tag says how many more planes have to leave before it wakes up.'],
-    20: ['Welcome to five new cities! Travelers holding hands board together, once both are at the front. The one you tap goes in first.'],
-    25: ['Meet the cargo plane! You board at the nose and jump from the tail. So here it’s first in, first out.'],
-    30: ['Tight connection! The clock shows how many flights that traveler has left. Get them home in time.']
-  }[n] || [];
+    20: ['Welcome to five new cities!']
+  }[n] || []).slice();
+  for (const k in LESSON) { const [lvl, pic, text] = LESSON[k]; if (has[k] && !D.seen['t_' + k] && D.open <= lvl + 1) { D.seen['t_' + k] = 1; out.push({ text, pic }); } }
+  return out;
 }
-function showSay() { $('say').hidden = !say.length; if (say.length) { $('live').textContent = $('sayT').textContent = say[0]; $('sayB').textContent = say.length > 1 ? 'Next' : 'Got it'; } else if (mode === 'play' && !st.over) { if (no === 0 && !day) guide(); else if (!hist.length) tell('Goal: get all ' + acts.size + ' travelers home in ' + lv.f.length + ' flights.', 3); $('live').textContent = (hist.length || no === 0 && !day ? '' : toast.s + ' ') + status(); } }
+function showSay() { $('say').hidden = !say.length; if (say.length) { $('live').textContent = $('sayT').textContent = say[0].text || say[0]; $('sayB').textContent = say.length > 1 ? 'Next' : 'Got it'; } else if (mode === 'play' && !st.over) { if (no === 0 && !day) guide(); else if (!hist.length) tell('Goal: get all ' + acts.size + ' travelers home in ' + lv.f.length + ' flights.', 3); $('live').textContent = (hist.length || no === 0 && !day ? '' : toast.s + ' ') + status(); } }
 const nextSay = () => { say.shift(); Sound.play('tap'); showSay(); };
 function guide() { const r = V.solve(st); hint = r && r[0] || null; }
 function buttons() {
@@ -365,15 +368,23 @@ const shut = () => { ended = false; for (const d of document.querySelectorAll('d
 /* ---------- World tour, hangar, passport, settings ---------- */
 const postcards = {};
 function postcard(i) { if (postcards[i]) return postcards[i]; const c = document.createElement('canvas'), t = A.THEMES[i], set = i > 1 ? 5 : 0; c.width = 1350; c.height = 300; const x = c.getContext('2d'); x.scale(1.5, 1.5); x.fillStyle = A.grad(x, 0, 150, t.sky); x.fillRect(0, 0, 900, 200); x.fillStyle = A.grad(x, 130, 200, [t.sea[0], t.sea[1]]); x.fillRect(0, 132, 900, 70); for (let k = 0; k < 5; k++) { x.save(); x.translate(90 + k * 180, 166); x.scale(.86, .86); A.island(x, set + k, t, 1); x.restore(); } return postcards[i] = c.toDataURL('image/jpeg', .88); }
+/* An offer card: says what you get, that playing earns it for free, and what the store charges */
+const offer = (k, name, text) => Shop.own[k] ? '' : `<section class="offer"><div><b>${name}</b><p>${text}</p></div>${Shop.on ? `<button data-buy="${k}" ${Shop.price[k] ? '' : 'disabled'}>${Shop.price[k] || 'Loading'}</button>` : '<small>In the phone app</small>'}</section>`;
+Shop.onchange = () => { if ($('map').open) openMap(); if ($('fleet').open) openFleet(); $('sBack').hidden = !Shop.on; };
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-buy]'); if (!b || b.disabled) return; const k = b.dataset.buy, p = b.parentNode.querySelector('p'); b.disabled = true; b.textContent = 'One moment'; const how = await Shop.buy(k);
+  if (how === 'ok') { Sound.play('win'); return; } b.disabled = false; b.textContent = Shop.price[k]; p.textContent = { cancel: 'No problem, nothing was charged.', pending: 'Payment is pending. It unlocks as soon as it clears.', fail: 'That didn’t work and nothing was unlocked. Please try again.' }[how];
+});
+$('sBack').onclick = async () => { $('sBack').disabled = true; $('sBack').textContent = 'Checking the store'; const ok = await Shop.restore(); $('sBack').textContent = !ok ? 'Couldn’t reach the store' : Shop.own.levels || Shop.own.planes ? 'Purchases restored' : 'No purchases found'; setTimeout(() => { $('sBack').disabled = false; $('sBack').textContent = 'Restore purchases'; }, 2600); };
 function openMap() {
-  $('mStars').innerHTML = total() + ' ' + STAR; const top = D.all ? Math.max(N, D.open) : D.open, pages = Math.max(4, Math.ceil(Math.max(top, 1) / 10));
-  $('mList').innerHTML = Array.from({ length: pages }, (_, c) => [A.THEMES[c % 4], c]).map(([t, c]) => `<section class="chap" style="background-color:${t.sea[1]};background-image:url(${postcard(c % 4)})"><h3>${c < 4 ? t.name : 'Endless Skies ' + (c - 3)}</h3><p>${CHAP[c] || 'Flights without end, every twist mixed in.'}</p><ol>${Array.from({ length: 10 }, (_, i) => { const n = c * 10 + i, s = D.stars[n] || 0; return `<li><button class="lv${i === 9 ? ' hard' : ''}${n === D.open - 1 && !s ? ' now' : ''}" data-n="${n}" ${n < top ? '' : 'disabled'} aria-label="Level ${n + 1}${s ? ', ' + s + ' stars' : n < top ? '' : ', locked'}">${n + 1}${s ? '<span>' + STAR.repeat(s) + '</span>' : ''}</button></li>`; }).join('')}</ol></section>`).join('');
-  $('map').showModal(); const b = $('mList').querySelector('.now'); if (b) b.scrollIntoView({ block: 'center' });
+  $('mStars').innerHTML = total() + ' ' + STAR; const top = Shop.own.levels ? Math.max(N, D.open) : D.open, pages = Math.max(4, Math.ceil(Math.max(top, 1) / 10));
+  $('mList').innerHTML = offer('levels', 'Skip ahead', 'Open all ' + N + ' levels now. Playing opens them for free, too.') + Array.from({ length: pages }, (_, c) => [A.THEMES[c % 4], c]).map(([t, c]) => `<section class="chap" style="background-color:${t.sea[1]};background-image:url(${postcard(c % 4)})"><h3>${c < 4 ? t.name : 'Endless Skies ' + (c - 3)}</h3><p>${CHAP[c] || 'Flights without end, every twist mixed in.'}</p><ol>${Array.from({ length: 10 }, (_, i) => { const n = c * 10 + i, s = D.stars[n] || 0; return `<li><button class="lv${i === 9 ? ' hard' : ''}${n === D.open - 1 && !s ? ' now' : ''}" data-n="${n}" ${n < top ? '' : 'disabled'} aria-label="Level ${n + 1}${s ? ', ' + s + ' stars' : n < top ? '' : ', locked'}">${n + 1}${s ? '<span>' + STAR.repeat(s) + '</span>' : TWISTS.some(t => t[2] === n) ? '<span class="nw">New</span>' : ''}</button></li>`; }).join('')}</ol></section>`).join('');
+  if (!$('map').open) $('map').showModal(); const b = $('mList').querySelector('.now'); if (b) b.scrollIntoView({ block: 'center' });
 }
 $('mList').onclick = e => { const b = e.target.closest('.lv'); if (b) { Sound.play('tap'); shut(); begin(+b.dataset.n); } };
 function openFleet() {
   const s = total(); $('fStars').innerHTML = s + ' ' + STAR; A.SKINS.forEach((k, i) => { if (k.need <= s) D.seen['f' + i] = 1; });
-  $('fList').innerHTML = A.SKINS.map((k, i) => `<button class="fs${D.skin === i ? ' on' : ''}" data-i="${i}" ${k.need <= s || D.all ? '' : 'disabled'}><canvas width="720" height="389"></canvas>${k.name}<small>${D.skin === i ? 'Flying now' : k.need <= s || D.all ? 'Choose' : (k.need - s) + ' more stars'}</small></button>`).join('');
+  $('fOffer').innerHTML = offer('planes', 'Fly them all', 'Get every plane now. Stars unlock them for free, too.'); $('fList').innerHTML = A.SKINS.map((k, i) => `<button class="fs${D.skin === i ? ' on' : ''}" data-i="${i}" ${k.need <= s || Shop.own.planes ? '' : 'disabled'}><canvas width="720" height="389"></canvas>${k.name}<small>${D.skin === i ? 'Flying now' : k.need <= s || Shop.own.planes ? 'Choose' : (k.need - s) + ' more stars'}</small></button>`).join('');
   $('fList').querySelectorAll('canvas').forEach((c, i) => { const x = c.getContext('2d'); x.scale(1.75, 1.75); x.translate(209, 190); A.plane(x, { t: 'N', cap: 5 }, A.SKINS[i], A.THEMES[0], 1, { full: 0 }); }); if (!$('fleet').open) $('fleet').showModal();
 }
 $('fList').onclick = e => { const b = e.target.closest('.fs'); if (b) { D.skin = +b.dataset.i; save(); Sound.play('takeoff'); openFleet(); } };
@@ -393,18 +404,18 @@ const SCENES = [
   ['What you earn', 'Three stars: nobody flies back and no hints. Stars unlock new planes. Travelers fill your passport with stamps, and missions pay extra stars.', x => { at(x, 215, 122, .62, g => A.plane(g, { t: 'N', cap: 4 }, A.SKINS[3], A.THEMES[0], 1, { full: 0 })); at(x, 55, 88, 1, g => A.stamp(g, 1, 38, 3)); }]
 ];
 function openHow() {
-  $('hList').innerHTML = SCENES.map(([t, d]) => `<section><canvas width="640" height="336"></canvas><h3>${t}</h3><p>${d}</p></section>`).join('') + '<h3 class="tw">Twists on the way</h3>' + TWISTS.map(([t, d, n]) => `<div class="twist"><canvas width="180" height="180"></canvas><div><b>${t}</b><p>${d}</p><small>${D.open > n || D.all ? 'You know this one' : 'From level ' + (n + 1)}</small></div></div>`).join('');
+  $('hList').innerHTML = SCENES.map(([t, d]) => `<section><canvas width="640" height="336"></canvas><h3>${t}</h3><p>${d}</p></section>`).join('') + '<h3 class="tw">Twists on the way</h3>' + TWISTS.map(([t, d, n]) => `<div class="twist"><canvas width="180" height="180"></canvas><div><b>${t}</b><p>${d}</p><small>${D.open > n ? 'You know this one' : 'From level ' + (n + 1)}</small></div></div>`).join('');
   $('hList').querySelectorAll('section canvas').forEach((c, i) => { const x = c.getContext('2d'); x.scale(2, 2); x.fillStyle = A.grad(x, 0, 168, ['#7CCBEE', '#D8F1F7']); x.fillRect(0, 0, 320, 168); x.fillStyle = 'rgba(255,255,255,.55)'; x.fillRect(0, 150, 320, 18); SCENES[i][2](x); }); $('hList').querySelectorAll('.twist canvas').forEach((c, i) => { const x = c.getContext('2d'); x.scale(2, 2); x.translate(45, 78); x.scale(1.15, 1.15); TWISTS[i][3](x); });
   for (const d of document.querySelectorAll('dialog[open]')) if (d.id !== 'end') d.close(); $('how').showModal(); $('how').scrollTop = 0;
 }
 $('tHow').onclick = $('sHow').onclick = () => { Sound.play('tap'); openHow(); };
 $('tPass').onclick = () => { Sound.play('tap'); openPass(); };
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => { Sound.play('tap'); b.closest('dialog').close(); };
-for (const [i, k] of [['sSnd', 's'], ['sMus', 'm'], ['sFast', 'fast'], ['sHap', 'hap'], ['sAll', 'all']]) { $(i).checked = D[k]; $(i).onchange = e => { D[k] = e.target.checked; save(); if (k === 's' || k === 'm') Sound.set(k, D[k]); }; } Sound.on.s = D.s; Sound.on.m = D.m;
+for (const [i, k] of [['sSnd', 's'], ['sMus', 'm'], ['sFast', 'fast'], ['sHap', 'hap']]) { $(i).checked = D[k]; $(i).onchange = e => { D[k] = e.target.checked; save(); if (k === 's' || k === 'm') Sound.set(k, D[k]); }; } Sound.on.s = D.s; Sound.on.m = D.m;
 let sure = 0; // time of the first tap; a double tap is one tap
-$('sWipe').onclick = () => { if (sure && Date.now() - sure < 600) return; if (!sure) { sure = Date.now(); $('sWipe').textContent = 'Tap again to erase everything'; setTimeout(() => { sure = 0; $('sWipe').textContent = 'Reset progress'; }, 3500); return; } try { localStorage.removeItem(KEY); } catch (e) {} D = { ...FRESH(), s: D.s, m: D.m, hap: D.hap, fast: D.fast }; save(); shut(); $('sAll').checked = false; sure = 0; $('sWipe').textContent = 'Reset progress'; title(); };
+$('sWipe').onclick = () => { if (sure && Date.now() - sure < 600) return; if (!sure) { sure = Date.now(); $('sWipe').textContent = 'Tap again to erase everything'; setTimeout(() => { sure = 0; $('sWipe').textContent = 'Reset progress'; }, 3500); return; } try { localStorage.removeItem(KEY); } catch (e) {} D = { ...FRESH(), s: D.s, m: D.m, hap: D.hap, fast: D.fast }; save(); shut(); sure = 0; $('sWipe').textContent = 'Reset progress'; title(); };
 $('sRe').onclick = () => { shut(); begin(no, day); };
-$('tSet').onclick = $('bSet').onclick = e => { $('sRe').hidden = mode !== 'play'; Sound.play('tap'); $('set').showModal(); }; $('bMap').onclick = () => { Sound.play('tap'); title(); openMap(); };
+$('tSet').onclick = $('bSet').onclick = e => { $('sRe').hidden = mode !== 'play'; $('sBack').hidden = !Shop.on; Sound.play('tap'); $('set').showModal(); }; $('bMap').onclick = () => { Sound.play('tap'); title(); openMap(); };
 $('bUndo').onclick = undo; $('bHint').onclick = askHint; $('bHorn').onclick = () => act({ h: 1 }); $('sayB').onclick = nextSay;
 $('tPlay').onclick = () => { Sound.wake(); Sound.play('takeoff'); const c = D.cur; if (c && !c.day && c.v === LV) return begin(c.n, null, c); let n = D.open - 1; for (let i = 0; i < D.open; i++) if (!D.stars[i]) { n = i; break; } begin(n); };
 function openDaily() {
@@ -494,7 +505,7 @@ function drawPlane(t, sl) {
   if (!F.f) return; const P = planePos(); if (P.x > X1 + 240 || P.x < X0 - 240) return;
   if (mode === 'play' && F.alt < .9) { g.globalAlpha = .26 * (1 - F.alt); el(g, P.x, Y.sea + 1 + sl, 150 * P.s, 6, '#0A1030'); g.globalAlpha = 1; }
   g.save(); g.translate(P.x, P.y); g.scale(P.s, P.s); g.translate(0, -60); g.rotate(F.tilt + (RM ? 0 : Math.sin(T * 1.2) * .012 * F.alt)); g.translate(0, 60);
-  A.plane(g, F.f, A.SKINS[D.skin] || A.SKINS[0], t, T, { full: F.full, idle: !RM, door: F.door, spin: F.spin, gear: Math.max(0, 1 - F.alt * 1.6), air: F.alt > .2 && F.door, inside: () => { for (const a of acts.values()) if (a.sp === 'plane') person(a, a.x, a.y, .95); } }); g.restore();
+  A.plane(g, F.f, skin(), t, T, { full: F.full, idle: !RM, door: F.door, spin: F.spin, gear: Math.max(0, 1 - F.alt * 1.6), air: F.alt > .2 && F.door, inside: () => { for (const a of acts.values()) if (a.sp === 'plane') person(a, a.x, a.y, .95); } }); g.restore();
 }
 /* Status pill: lives left, then how many travelers are home */
 const pill = () => { const L = Math.max(0, shown), has = L || V.spare(V.start(lv)), a = has ? L * 23 + (L ? 46 : 92) : 0, w = a + 92 + (has ? 14 : 0); return { L, has, a, w, x: 200 - w / 2 }; };
@@ -524,7 +535,7 @@ function gate(t, sl) { // where the travelers wait
   if (cam > .01) { g.globalAlpha = cam * .34; g.fillStyle = '#121640'; g.fillRect(X0, Y.quay + 4, X1 - X0, h); g.globalAlpha = 1; } for (const a of ls) if (a.busy) person(a, a.x, a.y, 1); g.restore();
 }
 function panels() {
-  const rest = lv.f.slice(st.f + (busy && F.f !== V.ferry(st) ? 0 : 1)), K0 = A.SKINS[D.skin] || A.SKINS[0], wd = rest.map(f => Math.max(60, f.route.length * 14 + 10)), sum = wd.reduce((a, b) => a + b + 5, 0) - 5 + 42;
+  const rest = lv.f.slice(st.f + (busy && F.f !== V.ferry(st) ? 0 : 1)), K0 = skin(), wd = rest.map(f => Math.max(60, f.route.length * 14 + 10)), sum = wd.reduce((a, b) => a + b + 5, 0) - 5 + 42;
   g.textAlign = 'left'; if (rest.length) {
     const z = Math.min(1, 392 / sum); g.save(); g.translate(200 - sum * z / 2, Y.strip); g.scale(z, z); g.fillStyle = '#fff'; g.font = '800 14px Nunito'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(20,25,60,.45)'; g.lineJoin = 'round'; g.strokeText('Next', 0, 28); g.fillText('Next', 0, 28); let x = 42;
     rest.forEach((f, i) => { rr(g, x, 0, wd[i], 46, 11, 'rgba(255,255,255,.94)'); g.save(); g.translate(x + wd[i] / 2 - 9, 21); g.scale(.86, .86); A.miniPlane(g, f, K0); g.restore(); g.fillStyle = '#16294D'; g.font = "15px 'Paytone One'"; g.fillText(f.cap, x + wd[i] / 2 + 13, 22); f.route.forEach((c, k) => { const q = x + wd[i] / 2 + (k - (f.route.length - 1) / 2) * 14; el(g, q, 36, 6.3, 6.3, A.STOPS[c].c); A.glyph(g, c, q, 36, 4.7, A.STOPS[c].k); }); x += wd[i] + 5; }); g.restore();
@@ -555,13 +566,12 @@ function frame(now) {
   drawParts(dt); if (mode === 'play') panels();
   if (hint && !busy && mode === 'play' && !hint.h && !say.length) { const p = hint.b !== undefined ? st.bench[hint.b] : V.front(st, hint.q), a = p && acts.get(p.id); if (a) A.hand(g, a.x + 9, a.y - 4, T); }
   if (toast) { toast.t -= raw; const k = Math.min(1, toast.t * 4); g.globalAlpha = Math.max(0, k); g.font = "16px 'Paytone One'"; const w = g.measureText(toast.s).width + 34, z = Math.min(Math.max(1, .85 / K), Math.min(X1 - X0, side ? 560 : 400) * .975 / w); g.save(); g.translate(200, busy && cam > .4 ? Y.quay + Y.slide + 56 : Y.sea - 128); g.scale(z, z); rr(g, -w / 2, -18, w, 36, 18, '#16294D'); g.fillStyle = '#FFE08A'; g.textAlign = 'center'; g.fillText(toast.s, 0, 5.6); g.restore(); g.globalAlpha = 1; if (toast.t <= 0) toast = null; }
-  if (say.length) { const x = $('sayG').getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 150, 150); x.translate(74, 144); x.scale(-2.2, 2.2); A.gull(x, T, 1); }
+  if (say.length) { const x = $('sayG').getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 150, 150); if (say[0].text) { x.translate(75, 118); x.scale(1.75, 1.75); TWISTS[say[0].pic][3](x); } else { x.translate(74, 144); x.scale(-2.2, 2.2); A.gull(x, T, 1); } }
 }
 
 /* ---------- Start ---------- */
-addEventListener('resize', resize); document.addEventListener('visibilitychange', () => { if (!document.hidden) $('tDaily').classList.toggle('new', !D.daily[today()]); }); const hot = null;
-function boot(d) { if (d && d.D) D = tidy(d.D); title(); requestAnimationFrame(frame); document.fonts && document.fonts.ready.then(() => { cache = {}; }); }
-if (hot && hot.snapshot) hot.snapshot(() => ({ D })); if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+addEventListener('resize', resize); document.addEventListener('visibilitychange', () => { if (!document.hidden) $('tDaily').classList.toggle('new', !D.daily[today()]); });
+title(); requestAnimationFrame(frame); if (document.fonts) document.fonts.ready.then(() => { cache = {}; });
 /* Android back button: close what's open, then leave the level, then the app. Returns false when there is nothing left to close. */
 const back = () => { const d = [...document.querySelectorAll('dialog[open]')].pop(); if (d) { if (d.id === 'end') { shut(); title(); } else d.close(); return true; } if (mode === 'play') { title(); return true; } return false; };
 window.__game = { back, get st() { return st; }, get busy() { return busy; }, get mode() { return mode; }, get lv() { return lv; }, get acts() { return acts; }, get hinted() { return hinted; }, act, begin, undo, V, seatXY(i) { const P = planePos(), a = acts.get(st.deck[i].id); return [(P.x + a.x * P.s - X0) * K, (P.y - 60 * P.s) * K]; } };

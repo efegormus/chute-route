@@ -15,6 +15,6 @@ if (native) {
   if (P.App) quiet(P.App.addListener('backButton', () => { if (!window.__game || !window.__game.back()) P.App.exitApp(); }));
 } else if (window.top === window && /^https?:$/.test(location.protocol)) {
   const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.append(l);
-  if ('serviceWorker' in navigator && window.top === window) quiet(navigator.serviceWorker.register('sw.js'));
+  if ('serviceWorker' in navigator) quiet(navigator.serviceWorker.register('sw.js'));
 }
 })();
