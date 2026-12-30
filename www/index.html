@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="Game board. Keys 1 to 5 board the front traveler of that line, T takes off, U undoes, H gives a hint."></canvas>
+<canvas id="c" tabindex="0" role="img" aria-label="Game board. Keys 1 to 5 board the front traveler of that line, T takes off, U undoes, H gives a hint."></canvas>
 <p id="live" aria-live="polite"></p>
 
 <div id="hud" hidden>
@@ -26,7 +26,7 @@
 
 <main id="title">
   <button id="tHow" class="round" aria-label="How to play"><svg viewBox="0 0 24 24"><path d="M8.500 9a3.500 3.500 0 1 1 5.200 3c-1.100.7-1.700 1.300-1.700 2.500M12 18.500v.1"/></svg></button><button id="tSet" class="round" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
-  <h1>Chute<br>Route</h1>
+  <h1>Chute <br>Route</h1>
   <p id="tNext">Last in, first out. Drop everyone home.</p>
   <nav>
     <button id="tPlay" class="big">Play</button>
@@ -36,7 +36,7 @@
 
 <dialog id="map" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>World tour</h2><span id="mStars" class="stars"></span></header><div id="mList"></div></dialog>
 <dialog id="fleet" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>Hangar</h2><span id="fStars" class="stars"></span></header><div id="fList"></div></dialog>
-<dialog id="pass" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>Passport</h2><span id="pTotal" class="stars"></span></header><p class="note">Every traveler you bring home counts. Collect bronze, silver and gold stamps.</p><div id="pList"></div><h3 class="tw">Missions</h3><p class="note">Each mission pays three stars.</p><ul id="mis"></ul></dialog>
+<dialog id="pass" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>Passport</h2><span id="pTotal" class="stars"></span></header><p class="note">Every traveler you bring home counts. Collect bronze, silver and gold stamps.</p><div id="pList"></div><h3 class="tw">Missions</h3><p class="note">Each mission pays three stars. Progress counts when you win a level.</p><ul id="mis"></ul></dialog>
 <dialog id="set" class="card"><h2>Settings</h2>
   <label>Sound effects<input type="checkbox" id="sSnd" role="switch"></label>
   <label>Music<input type="checkbox" id="sMus" role="switch"></label>
