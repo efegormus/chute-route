@@ -1,0 +1,11 @@
+node_modules/
+android/
+ios/
+__pycache__/
+.DS_Store
+*.keystore
+*.jks
+*.p12
+*.p8
+*.mobileprovision
+.env

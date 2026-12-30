@@ -1,0 +1,21 @@
+# Puts the web version online at https://<user>.github.io/<repo>/ after every push to main.
+# Turn it on once: repository Settings > Pages > Source: GitHub Actions.
+name: Web
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.out.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+      - run: sed -i "s/chute-route-v1/chute-route-${{ github.sha }}/" www/sw.js  # a new cache name makes players get the new version
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: www }
+      - id: out
+        uses: actions/deploy-pages@v4

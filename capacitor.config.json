@@ -1,0 +1,7 @@
+{
+  "appId": "com.example.chuteroute",
+  "appName": "Chute Route",
+  "webDir": "www",
+  "backgroundColor": "#2191be",
+  "plugins": { "SplashScreen": { "launchShowDuration": 600, "launchAutoHide": true, "backgroundColor": "#58bce8" } }
+}
