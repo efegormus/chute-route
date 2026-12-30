@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chute Route</title>
+<meta name="description" content="Chute Route is a one-tap puzzle game about boarding order. Travelers queue at an airport gate, board a small plane and parachute out over ten world cities; the last one in is the first one out. It has 40 levels, endless levels, a daily flight, passport stamps and novelty planes, in bright flat cartoon art. Similar to sort puzzles, bus jam and hybrid-casual games.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Game board. Keys 1 to 5 board the front traveler of that line, T takes off, U undoes, H gives a hint."></canvas>
+<p id="live" aria-live="polite"></p>
+
+<div id="hud" hidden>
+  <button id="bMap" class="round" aria-label="Levels"><svg viewBox="0 0 24 24"><path d="M14.5 5 8 12l6.5 7"/></svg></button>
+  <h2 id="hName"></h2>
+  <button id="bSet" class="round" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
+</div>
+<div id="tools" hidden>
+  <button id="bUndo"><svg viewBox="0 0 24 24"><path d="M9 6 4.5 10.5 9 15M5 10.5h8.5a5 5 0 0 1 0 10H10"/></svg>Undo</button>
+  <button id="bHorn"><svg viewBox="0 0 24 24"><path d="M4 20h16M3.500 12.500l3.500 3 13-5.500c-.7-2.200-2.500-2.400-4-1.700l-3 1.300L8 5.500l-2 .8 3 5.200-2.600 1.100-1.700-1.200z"/></svg><span>Take off</span></button>
+  <button id="bHint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-.8.6-1 1.4-1 2h-5c0-.6-.2-1.4-1-2z"/></svg>Hint</button>
+</div>
+<div id="say" hidden><canvas id="sayG" width="150" height="150"></canvas><div><p id="sayT"></p><button id="sayB">Got it</button></div></div>
+
+<main id="title">
+  <button id="tHow" class="round" aria-label="How to play"><svg viewBox="0 0 24 24"><path d="M8.500 9a3.500 3.500 0 1 1 5.200 3c-1.100.7-1.700 1.300-1.700 2.500M12 18.500v.1"/></svg></button><button id="tSet" class="round" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
+  <h1>Chute<br>Route</h1>
+  <p id="tNext">Last in, first out. Drop everyone home.</p>
+  <nav>
+    <button id="tPlay" class="big">Play</button>
+    <div><button id="tDaily">Daily flight</button><button id="tMap">Levels</button><button id="tPass">Passport</button><button id="tFleet">Hangar</button></div>
+  </nav>
+</main>
+
+<dialog id="map" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>World tour</h2><span id="mStars" class="stars"></span></header><div id="mList"></div></dialog>
+<dialog id="fleet" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>Hangar</h2><span id="fStars" class="stars"></span></header><div id="fList"></div></dialog>
+<dialog id="pass" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>Passport</h2><span id="pTotal" class="stars"></span></header><p class="note">Every traveler you bring home counts. Collect bronze, silver and gold stamps.</p><div id="pList"></div><h3 class="tw">Missions</h3><p class="note">Each mission pays three stars.</p><ul id="mis"></ul></dialog>
+<dialog id="set" class="card"><h2>Settings</h2>
+  <label>Sound effects<input type="checkbox" id="sSnd" role="switch"></label>
+  <label>Music<input type="checkbox" id="sMus" role="switch"></label>
+  <label>Fast flights<input type="checkbox" id="sFast" role="switch"></label>
+  <label>Vibration<input type="checkbox" id="sHap" role="switch"></label>
+  <label>Unlock all levels<input type="checkbox" id="sAll" role="switch"></label>
+  <button id="sHow">How to play</button><button id="sRe">Restart level</button><button class="big" data-close>Continue</button><button id="sWipe" class="quiet">Reset progress</button></dialog>
+<dialog id="how" class="full"><header><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button><h2>How to play</h2><span class="stars"></span></header><div id="hList"></div></dialog>
+<dialog id="daily" class="card"><h2>Daily flight</h2><p id="dDate"></p>
+  <p>A new puzzle every day, the same one for everyone. Its stars count toward new planes in the hangar.</p>
+  <ol id="dWeek"></ol><p id="dInfo"></p>
+  <button id="dGo" class="big"></button><button data-close>Close</button></dialog>
+<dialog id="end" class="card"><div id="eStars"></div><h2 id="eT"></h2><p id="eP"></p><ul id="eGain"></ul><button id="eA" class="big"></button><button id="eS" hidden>Copy my result</button><div id="eRow"><button id="eB"></button><button id="eC"></button></div></dialog>
+
+<script charset="utf-8" src="engine.js"></script>
+<script charset="utf-8" src="levels.js"></script>
+<script charset="utf-8" src="art.js"></script>
+<script charset="utf-8" src="audio.js"></script>
+<script charset="utf-8" src="native.js"></script>
+<script charset="utf-8" src="game.js"></script>
+</body>
+</html>

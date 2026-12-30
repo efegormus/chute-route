@@ -1,0 +1,542 @@
+/* Chute Route: game flow, animation, input, saving.
+   engine.js settles every move at once; this file only plays back the result. */
+{
+'use strict';
+const V = window.Engine, A = window.Art, $ = i => document.getElementById(i), { el, rr, poly, line } = A;
+const cv = $('c'), g = cv.getContext('2d'), RM = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const CHAP = ['Learn the ropes over five famous cities.', 'Umbrellas up, cats asleep.', 'New cities, held hands and cargo planes.', 'Tight connections under the stars.'];
+const HARD = [13, 18, 23, 24, 28, 33, 35, 36, 37, 38], TIERS = [10, 40, 100], TIER = ['', 'bronze', 'silver', 'gold'];
+const STAR = '<svg viewBox="0 0 24 24"><path d="m12 2.4 2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.5l-6 3.3 1.300-6.700-5-4.700 6.800-.800z"/></svg>';
+
+/* ---------- Save ---------- */
+const KEY = 'chute-route-1';
+const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, all: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, city: {}, stat: {}, done: {}, hap: true });
+let D = FRESH();
+try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) D = { ...D, ...o }; } catch (e) {}
+const save = () => { const j = JSON.stringify(D); try { localStorage.setItem(KEY, j); } catch (e) {} if (window.Native) window.Native.save(j); };
+const total = () => [...Object.values(D.stars), ...Object.values(D.daily)].reduce((a, b) => a + b, 0) + Object.keys(D.done).length * 3;
+const tier = n => TIERS.filter(t => (D.city[n] || 0) >= t).length; // passport stamp level of a city
+const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), today = () => dayKey(new Date());
+
+/* Missions: each one pays three stars, once. val reads the live progress. */
+const stat = k => D.stat[k] || 0, bump = (k, n) => D.stat[k] = stat(k) + (n ?? 1), best = (k, n) => D.stat[k] = Math.max(stat(k), n);
+const MISSIONS = [
+  { id: 'crowd', name: 'Warm welcome', text: 'Bring 50 travelers home', goal: 50, val: () => stat('home') },
+  { id: 'class', name: 'First class', text: 'Finish 5 levels with three stars', goal: 5, val: () => Object.values(D.stars).filter(n => n === 3).length },
+  { id: 'trick', name: 'Hat trick', text: 'Fly 3 perfect flights in a row', goal: 3, val: () => stat('row') },
+  { id: 'regret', name: 'No regrets', text: 'Win 3 levels past level 5 without undo', goal: 3, val: () => stat('clean') },
+  { id: 'cat', name: 'Cat person', text: 'Let 5 sleeping cats wake up', goal: 5, val: () => stat('cats') },
+  { id: 'cargo', name: 'Heavy lifting', text: 'Fly 6 perfect cargo flights', goal: 6, val: () => stat('cargo') },
+  { id: 'daily', name: 'Commuter', text: 'Finish the daily flight 3 days in a row', goal: 3, val: () => stat('streak') },
+  { id: 'globe', name: 'Globetrotter', text: 'Earn a stamp in all 10 cities', goal: 10, val: () => A.CITIES.filter((c, i) => tier(i)).length },
+  { id: 'clock', name: 'On the dot', text: 'Get 8 travelers with a clock home', goal: 8, val: () => stat('clock') },
+  { id: 'legend', name: 'Sky legend', text: 'Bring 600 travelers home', goal: 600, val: () => stat('home') }
+];
+const nextPlane = () => { const t = total(); return A.SKINS.find(k => k.need > t); };
+
+/* ---------- Levels ---------- */
+function unpack(r) {
+  let id = 1;
+  return {
+    q: r.q.map(a => a.split(' ').map(x => { const m = /^(\d)(b?)(u?)(e\d+)?(?:t(\d))?$/.exec(x); return { id: id++, c: +m[1], w: m[2] ? 2 : 1, u: m[3] ? 1 : 0, l: m[4], d: +m[5] || 0 }; })),
+    f: r.f.map(x => ({ t: x[0], cap: +x[1], route: [...x.slice(3)].map(Number) })), cat: r.cat || r.q.map(() => 0)
+  };
+}
+/* Distance from the target difficulty. Levels that one simple trick solves are penalised. */
+function miss(l, r, goal) { const e = Math.abs(V.rate(l, r, 50).win - goal); return e > .15 ? e : e + Math.max(0, V.rate(l, r, 40, 1).win - goal - .15); }
+function dailyLevel(day) {
+  const n = +day.replace(/-/g, ''), r = V.rng(n), w = new Date(day + 'T12:00').getDay();
+  const mix = [{ car: 2, bags: .2 }, { umb: .3 }, { cats: 2 }, { bags: .3 }, { pairs: 2 }, { car: 1, clock: 1 }, { clock: 2, cats: 1 }][w];
+  const p = { colors: 4, trips: 5, route: [3, 4], cap: [5, 6], queues: 4 + (w % 2), spare: 4, ...mix }; let best = null;
+  for (let k = 0; k < 90; k++) { const l = V.make(p, r); if (!l) continue; const e = miss(l, r, .45); if (!best || e < best.e) best = { e, l }; if (e < .03) break; }
+  return best.l;
+}
+
+/* Past level 40 the level number is the seed, so everyone gets the same level. A breather every 5, a peak every 10. */
+const N = LEVELS.length, made = {};
+function levelAt(n) {
+  if (n < N) return unpack(LEVELS[n]); if (made[n]) return made[n];
+  const r = V.rng(9000 + n * 131), i = n % 10, goal = [.7, .6, .5, .45, .32, .7, .55, .45, .38, .2][i];
+  const mix = [{ umb: .25 }, { car: 1 }, { bags: .25, cats: 1 }, { pairs: 2 }, { car: 2, umb: .2 }, { cats: 2 }, { bags: .2, pairs: 1 }, { car: 1, cats: 1 }, { clock: 2, pairs: 1 }, { car: 2, clock: 1, bags: .15 }][(n * 7 + Math.floor(n / 10)) % 10];
+  const p = { colors: i > 3 ? 5 : 4, trips: 4 + (i > 2) + (i > 7), route: [3, 4], cap: [5, 6], queues: 4 + (n % 2 || i > 7 ? 1 : 0), spare: 4, ...mix }; let best = null;
+  for (let k = 0; k < 90; k++) { const l = V.make(p, r); if (!l) continue; const e = miss(l, r, goal); if (!best || e < best.e) best = { e, l }; if (e < .03) break; }
+  return made[n] = best.l;
+}
+
+/* ---------- State ---------- */
+let mode = 'title', no = 0, day = null, lv = null, st = null, hist = [], path = [], hinted = false, hint = null, losses = {}, busy = false, gen = 0, spd = 1;
+let T = 0, theme = 0, scr = 0, cam = 1, isles = [], acts = new Map(), parts = [], toast = null, shown = 0, catGo = [], say = [], nextJump = 1, jid = 100, homeN = 0, undone = false;
+const F = { x: 0, f: null, full: 0, dy: 0, door: 0, alt: 0, spin: .15, tilt: 0 }; // the plane on screen
+let W, HH, K = 1, dpr = 1, X0, X1, VH, Y = {}, cache = {};
+const world = (n, d) => { theme = d ? new Date(d + 'T12:00').getDay() % 4 : Math.floor(n / 10) % 4; A.useSet(theme > 1 ? 1 : 0); Sound.setChapter(theme); };
+
+function resize() {
+  W = innerWidth; HH = innerHeight; dpr = Math.min(2.5, devicePixelRatio || 1); K = Math.min(W / 400, HH / 760, 1.5); VH = HH / K; X0 = 200 - W / 2 / K; X1 = 200 + W / 2 / K;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(HH * dpr); document.documentElement.style.setProperty('--k', K); cache = {}; layout();
+}
+function layout() {
+  const hb = $('hud').hidden ? 58 : $('hud').getBoundingClientRect().bottom / K, tb = $('tools').hidden ? VH - 70 : $('tools').getBoundingClientRect().top / K, e = Math.max(0, VH - 760 - Math.max(0, hb - 58));
+  Y.strip = hb + 6; Y.route = Y.strip + 66; Y.sea = Y.route + 236 + e * .3; Y.quay = Y.sea + 24; Y.bench = Y.quay + 72 + e * .06; Y.q = Y.bench + 60 + e * .06; Y.end = tb - 10; Y.slide = Math.max(90, Math.min(200, VH - Y.quay - 150));
+  Y.gap = 54; if (lv) lv.q.forEach((q, i) => { Y.gap = Math.min(Y.gap, (Y.end - Y.q - (lv.cat[i] ? 46 : 0)) / Math.max(1, q.length - 1)); });
+  Y.hz = Y.sea + Y.slide * .22; Y.isl = Y.sea + Y.slide * .8;
+  if (mode === 'title') { const low = $('title').querySelector('p').getBoundingClientRect().top / K; Y.isl = low - 44; Y.hz = Y.isl - 62; Y.sea = Y.isl - 118; }
+  if (lv && st && !busy) place(0); // mid-flight the travelers settle by themselves when it ends
+}
+const qx = i => 200 + (i - (lv.q.length - 1) / 2) * Math.min(80, 372 / lv.q.length);
+
+/* ---------- Time and tweens ---------- */
+let tws = [];
+const ease = { io: k => k < .5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2, out: k => 1 - (1 - k) ** 3, in: k => k * k, back: k => 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2, lin: k => k, drop: k => 1 - (1 - k) ** 1.35 };
+function tw(o, to, d, e, arc) {
+  return new Promise(res => {
+    tws = tws.filter(t => { if (t.o === o && Object.keys(to).some(k => k in t.to)) { t.res(); return false; } return true; });
+    if (d <= 0) { Object.assign(o, to); return res(); }
+    const from = {}; for (const k in to) from[k] = o[k]; tws.push({ o, to, from, t: 0, d, e: ease[e || 'io'], arc: arc || 0, res });
+  });
+}
+const buzz = n => { if (!D.hap) return; const C = window.Capacitor, H = C && C.Plugins && C.Plugins.Haptics; if (H) H.impact({ style: n > 10 ? 'MEDIUM' : 'LIGHT' }); else if (navigator.vibrate) try { navigator.vibrate(n); } catch (e) {} };
+const wait = d => tw({ z: 0 }, { z: 1 }, d, 'lin');
+function stepTw(dt) {
+  const done = [];
+  for (const t of tws) { t.t = Math.min(t.d, t.t + dt); const k = t.t / t.d, v = t.e(k); for (const p in t.to) t.o[p] = t.from[p] + (t.to[p] - t.from[p]) * v; if (t.arc) t.o.z = Math.sin(k * Math.PI) * t.arc; if (t.t >= t.d) done.push(t); }
+  if (done.length) { tws = tws.filter(t => !done.includes(t)); for (const t of done) { if (t.arc) t.o.z = 0; t.res(); } }
+}
+const cx = { sky: 0 };
+function camSet(v, d) { cx.v = cam; return tw(cx, { v }, d, 'io'); }
+
+/* ---------- Travelers on screen ---------- */
+const planePos = () => mode === 'title' ? { x: 200, y: Y.sea + Math.sin(T * 1.3) * 5, s: .92 }
+  : { x: 200 + F.x + cam * 34, y: Y.sea + F.dy - F.alt * 64 + (RM ? 0 : Math.sin(T * 1.9) * 3 * F.alt), s: 1 - F.alt * .38 };
+function spot(p) {
+  let i;
+  if ((i = st.bench.indexOf(p)) >= 0) { let n = -V.weight(st.bench) / 2; for (let k = 0; k < i; k++) n += st.bench[k].w; const sp = Math.min(44, 350 / Math.max(1, V.weight(st.bench))); return { sp: 'quay', x: 200 + (n + p.w / 2) * sp - (p.w > 1 ? 9 : 0), y: Y.bench }; }
+  if ((i = st.deck.indexOf(p)) >= 0) return { sp: 'plane', x: A.deckX(V.ferry(st), st.deck)[i] - (p.w > 1 ? 9 : 0), y: -35 };
+  for (let q = 0; q < lv.q.length; q++) { const k = lv.q[q].indexOf(p); if (k >= st.heads[q]) return { sp: 'quay', x: qx(q) - (p.w > 1 ? 7 : 0), y: Y.q + (k - st.heads[q]) * Y.gap + (V.locked(st, q) ? 46 : 0), q, first: k === st.heads[q] }; }
+  return null;
+}
+function place(d) {
+  for (const q of lv.q) for (const p of q) {
+    const a = acts.get(p.id), s = spot(p); if (!s) { a.sp = 'gone'; continue; }
+    if (a.busy) continue;
+    const pop = a.sp === 'gone' || a.sp === 'world';
+    const rev = !p.u || a.seen || s.first && s.sp === 'quay' && !V.locked(st, s.q) || s.sp === 'plane' || st.bench.includes(p) ? 1 : 0;
+    if (rev && a.rev < 1) { a.seen = 1; if (d) { Sound.play('open'); tw(a, { rev: 1 }, .4, 'out'); } else a.rev = 1; }
+    if (d && a.sp === 'plane' && s.sp === 'quay') { const P = planePos(); a.x = P.x + a.x * P.s; a.y = P.y + a.y * P.s; a.sp = 'quay'; a.walk = 1; a.mood = ''; tw(a, { x: s.x, y: s.y }, .34, 'io', 44).then(() => a.walk = 0); continue; }
+    if (d && !pop && a.sp === s.sp) { if (Math.abs(a.x - s.x) + Math.abs(a.y - s.y) > .5) { a.walk = 1; tw(a, { x: s.x, y: s.y }, d, 'io').then(() => a.walk = 0); } }
+    else { tw(a, { x: s.x, y: s.y }, 0); a.sp = s.sp; a.walk = 0; a.z = 0; if (pop && d) { a.sc = 0; tw(a, { sc: 1 }, .3, 'back'); } }
+    a.mood = '';
+  }
+  mood();
+}
+function mood() {
+  if (!st || !V.ferry(st)) return; const b = V.sail(st.deck, V.ferry(st)).back;
+  for (const p of st.deck) { const a = acts.get(p.id), m = b.includes(p) ? 'sad' : ''; if (m && a.mood !== 'sad') { a.note = .9; Sound.play('stuck'); if (!busy && (D.seen.off || 0) < 4) { D.seen.off = (D.seen.off || 0) + 1; tell(V.ferry(st).route.includes(p.c) ? 'Their way out is blocked! Tap them to step off.' : 'This plane skips their city. Tap them to step off.', 3.4); } } a.mood = m; a.ok = !b.includes(p); }
+}
+
+/* ---------- Flow ---------- */
+function title() {
+  gen++; mode = 'title'; tws = []; lv = st = null; world(D.open > 20 ? 20 : 0); theme = 0; cam = 1; busy = false; toast = null; parts = []; hint = null; say = []; showSay(); acts = new Map();
+  Object.assign(F, { x: 0, dy: 0, door: 0, alt: 1, spin: 1, tilt: 0, trip: null, pos: null, at: -1, full: 5, f: { t: 'N', cap: 5, route: [0] } });
+  [2, 0, 1, 3, 4].forEach((c, i) => acts.set(i, { p: { c, id: i + 2, w: 1 }, sp: 'plane', x: A.deckX(F.f, [1, 1, 1, 1, 1].map(() => ({ w: 1 })))[i], y: -35, z: 0, sc: 1, rev: 1, mood: i % 2 ? 'happy' : '' }));
+  isles = []; for (let i = -2; i < 5; i++) isles.push({ c: (i + 8) % 5, x: scr + 210 + i * 250, n: 0 });
+  $('tDaily').classList.toggle('new', !D.daily[today()]); { let n = D.open - 1; for (let i = 0; i < D.open; i++) if (!D.stars[i]) { n = i; break; } if (D.cur && D.cur.v === LV) n = D.cur.n; $('tPlay').textContent = D.open > 1 || D.cur ? 'Play level ' + (n + 1) : 'Play'; const np = nextPlane(); $('tNext').textContent = D.open < 2 || !np ? 'Last in, first out. Drop everyone home.' : np.need - total() + (np.need - total() > 1 ? ' more stars' : ' more star') + ' for ' + np.name; } $('title').hidden = false; $('hud').hidden = $('tools').hidden = true; resize();
+}
+function begin(n, daily, cur) {
+  const replay = cur && cur.path;
+  gen++; tws = []; mode = 'play'; no = n; day = daily || null; lv = daily ? dailyLevel(daily) : levelAt(n); st = V.start(lv); hist = []; path = []; hinted = !!(cur && cur.h); hint = null; busy = false; spd = 1; parts = []; isles = []; catGo = []; toast = null;
+  world(n, daily); cam = 0; cx.v = 0; acts = new Map();
+  for (const q of lv.q) for (const p of q) acts.set(p.id, { p, x: 0, y: 0, z: 0, sc: 1, rev: p.u ? 0 : 1, sp: 'gone', walk: 0, mood: '', sh: 0 });
+  if (replay) for (const m of replay) { const r = V.play(st, m); if (r.why || r.s.over) break; hist.push(st); path.push(m); st = r.s; }
+  $('title').hidden = true; $('hud').hidden = $('tools').hidden = false; $('hName').innerHTML = daily ? 'Daily flight' : 'Level ' + (n + 1) + (n % 10 === 9 ? '<small>Very hard</small>' : (n < N ? HARD.includes(n) : n % 10 === 4 || n % 10 === 8) ? '<small>Hard</small>' : '');
+  Object.assign(F, { f: V.ferry(st), x: X0 - 420, dy: 0, door: 0, alt: 0, spin: .15, tilt: 0, full: V.weight(st.deck), trip: null, pos: null, at: -1 }); shown = V.spare(st); homeN = st.home; undone = !!(cur && cur.x);
+  layout(); place(0); tw(F, { x: 0 }, RM ? 0 : .7, 'out'); if (!replay || !replay.length) for (const a of acts.values()) if (a.sp === 'quay') { a.sc = 0; const d = .1 + (a.y - Y.q) / 900 + (a.x / 2600); wait(d).then(() => tw(a, { sc: 1 }, .32, 'back')); }
+  store(); say = replay && replay.length ? [] : intro(n, daily); showSay(); buttons();
+}
+/* A half-played story level and the daily are kept apart. v: level file version; when it changes, half-played levels are dropped */
+const LV = 1, keep = v => { if (day) D.curD = v; else D.cur = v; };
+const store = () => { keep(mode === 'play' && !st.over ? { n: no, day, path, h: hinted, x: undone, v: LV } : null); save(); };
+function intro(n, daily) {
+  if (daily) { // explain today's twist to anyone who hasn't met it in the story yet
+    const all = lv.q.flat(), has = { bags: all.some(p => p.w > 1), umb: all.some(p => p.u), cats: lv.cat.some(x => x), pairs: all.some(p => p.l), car: lv.f.some(f => f.t === 'C'), clock: all.some(p => p.d) };
+    return [['bags', 5, 'Travelers with a suitcase take two seats.'], ['umb', 10, 'You only see who’s under an umbrella when they reach the front.'], ['cats', 14, 'A sleeping cat blocks its line. The tag says how many more planes have to leave.'], ['pairs', 20, 'Travelers holding hands board together, once both are at the front.'], ['car', 25, 'On the orange cargo plane the rule flips: first in, first out.'], ['clock', 30, 'A clock shows how many flights that traveler has to get home.']].filter(([k, n]) => has[k] && D.open <= n).map(x => x[2]);
+  }
+  return {
+    0: ['Hi, I’m Captain Gus! See the route up top? We fly over Tokyo first, then Cairo.', 'One rule: last in, first out! So board the Cairo travelers first and keep the door free for Tokyo.'],
+    1: ['If someone’s way out is blocked, they can’t jump. They fly back with us and cost you a life.', 'Boarded the wrong person? Tap them on the plane and they’ll step off.'],
+    3: ['The small cards up top are the next planes. Their routes differ, so think one flight ahead.'],
+    5: ['Whoa, big suitcase! Travelers with luggage take two seats.'],
+    6: ['The red button takes off before the plane is full. Every empty seat costs a life, though.'],
+    10: ['It’s raining! You only see who’s under an umbrella when they reach the front of the line.'],
+    14: ['Shh, the cat’s asleep. Its tag says how many more planes have to leave before it wakes up.'],
+    20: ['Welcome to five new cities! Travelers holding hands board together, once both are at the front. The one you tap goes in first.'],
+    25: ['Meet the cargo plane! You board at the nose and jump from the tail. So here it’s first in, first out.'],
+    30: ['Tight connection! The clock shows how many flights that traveler has left. Get them home in time.']
+  }[n] || [];
+}
+function showSay() { $('say').hidden = !say.length; if (say.length) { $('sayT').textContent = say[0]; $('sayB').textContent = say.length > 1 ? 'Next' : 'Got it'; } else if (mode === 'play' && !st.over) { if (no === 0 && !day) guide(); else if (!hist.length) tell('Goal: get all ' + acts.size + ' travelers home in ' + lv.f.length + ' flights.', 3); } }
+const nextSay = () => { say.shift(); Sound.play('tap'); showSay(); };
+function guide() { const r = V.solve(st); hint = r && r[0] || null; }
+function buttons() {
+  const p = mode === 'play' && !busy && st && !st.over; document.body.classList.toggle('fly', mode === 'play' && busy); $('bUndo').disabled = !(mode === 'play' && st && hist.length && (busy ? st.over !== 'win' : !st.over)); $('bHint').disabled = !p; $('bHorn').disabled = !p;
+  $('bHorn').style.animation = p && (hint && hint.h || !V.moves(st).length) ? 'bob .7s ease-in-out infinite' : '';
+}
+function tell(s, d) { toast = { s, t: d || 2.2 }; $('live').textContent = s; }
+
+function act(m) {
+  if (mode !== 'play' || busy || st.over) return;
+  if (say.length) return nextSay();
+  if (no === 0 && !day && hint && JSON.stringify(hint) !== JSON.stringify(m) && !(m.q !== undefined && hint.q !== undefined && V.front(st, m.q)?.c === V.front(st, hint.q).c)) { Sound.play('no'); return tell('Tap the traveler the hand points to.'); }
+  if (m.h && !st.deck.length && V.moves(st).length) { Sound.play('no'); return tell('The plane is empty. Board someone first.'); }
+  if (m.h && V.moves(st).length && V.spare(st) < V.free(st)) { Sound.play('no'); return tell(st.f === lv.f.length - 1 ? 'This is the last plane. Everyone has to board.' : 'Too many empty seats. Someone would be left behind.'); }
+  const r = V.play(st, m);
+  if (r.why) {
+    if (r.why === 'empty') return; Sound.play('no');
+    const shake = p => { const a = p && acts.get(p.id); if (a) { a.sh = .35; } };
+    if (r.why === 'cat') { catGo[m.q] = { sh: .35 }; const k = V.locked(st, m.q); tell(k === 1 ? 'The cat wakes up after this flight.' : 'The cat sleeps for ' + k + ' more flights.'); }
+    else if (r.why === 'pair') { shake(V.front(st, m.q)); if (r.other >= 0) { shake(lv.q[r.other].find(x => x.l === V.front(st, m.q).l)); } tell('They board together. Both must be at the front.'); }
+    else { shake(m.b !== undefined ? st.bench[m.b] : V.front(st, m.q)); tell('Not enough seats. You can take off now.'); }
+    return;
+  }
+  hist.push(st); path.push(m); const old = st; st = r.s;
+  if (r.ev.trip) { const c = r.ev.trip; st.row = !c.back.length && (V.weight(c.deck) === c.f.cap || st.over === 'win') ? (old.row || 0) + 1 : 0; } hint = null; buzz(8);
+  const ev = r.ev;
+  if (ev.board) {
+    const f = V.ferry(old), deck = old.deck.concat(ev.board), xs = A.deckX(f, deck); F.full = V.weight(deck);
+    ev.board.forEach((p, i) => board(acts.get(p.id), xs[old.deck.length + i] - (p.w > 1 ? 9 : 0), f, i * .12, old.deck.length + i));
+    const names = ev.board.map(p => A.STOPS[p.c].name).join(', '); $('live').textContent = 'Boarded: ' + names;
+  } else Sound.play('tap');
+  if (ev.trip) trip(ev, old); else { place(.22); if (no === 0 && !day) guide(); }
+  store(); buttons();
+}
+async function board(a, x, f, delay, n) {
+  const my = gen; a.busy = 1; a.mood = ''; if (delay) await wait(delay); if (my !== gen) return;
+  a.seen = 1; if (a.rev < 1) tw(a, { rev: 1 }, .2, 'out'); a.walk = 1; Sound.play('board', n);
+  const gx = f.t === 'C' ? 338 : 64; await tw(a, { x: gx, y: Y.quay + 10 }, .2, 'io', 16); if (my !== gen) return;
+  const P = planePos(), dx = f.t === 'C' ? 134 : -136; await tw(a, { x: P.x + dx * P.s, y: P.y - 35 * P.s }, .16, 'out', 16); if (my !== gen) return;
+  a.sp = 'plane'; a.x = dx; a.y = -35; await tw(a, { x }, .1 + Math.abs(dx - x) / 1500, 'out'); if (my !== gen) return;
+  a.walk = 0; a.busy = 0; a.sq = 1; tw(a, { sq: 0 }, .25, 'out'); mood();
+}
+
+/* One flight: take off, fly the route, drop everyone whose way is clear, bring the rest back. */
+async function trip(ev, old) {
+  const my = gen, ok = () => my === gen, t = ev.trip, f = t.f, D0 = 300; busy = true; buttons(); spd = 1;
+  const cats = lv.q.map((q, i) => V.locked(old, i));
+  await wait(ev.board ? .55 + (ev.board.length - 1) * .12 : .1); if (!ok()) return;
+  for (const p of t.back) acts.get(p.id).mood = 'sad';
+  F.door = 1; Sound.play('takeoff'); tw(F, { spin: 1 }, .3); if (V.weight(t.deck) === f.cap && !t.back.length) Sound.play('full');
+  await wait(.3); if (!ok()) return;
+  isles = t.stops.map((s, i) => ({ c: s.c, x: scr + 176 + D0 * (i + 1), n: 0 })); F.trip = t; F.at = -1;
+  tw(F, { tilt: -.1 }, .25).then(() => ok() && tw(F, { tilt: 0 }, .5)); tw(F, { alt: 1 }, .75, 'io'); camSet(1, .7);
+  if (!D.fast && (D.seen.fast || 0) < 3) { D.seen.fast = (D.seen.fast || 0) + 1; tell('Tap anywhere to speed up.', 2.4); }
+  let combo = 0; const base = scr, pos = { v: scr }; F.pos = pos;
+  for (let i = 0; i < t.stops.length; i++) {
+    const s = t.stops[i], stuck = t.back.filter(p => p.c === s.c), stop = s.off.length || stuck.length;
+    await tw(pos, { v: base + D0 * (i + 1) }, i ? stop ? .6 : .42 : .85, 'io'); if (!ok()) return; F.at = i;
+    if (!stop) continue; F.door = 0;
+    s.off.forEach((p, k) => { const n = combo++; wait(k * .15).then(() => ok() && jump(acts.get(p.id), isles[i], n)); });
+    if (s.off.length) await wait(.36 + s.off.length * .15); if (!ok()) return;
+    if (stuck.length) { for (const p of stuck) { const a = acts.get(p.id); a.sh = .5; a.note = 1; } Sound.play('stuck'); await wait(.45); if (!ok()) return; }
+    F.door = 1;
+  }
+  F.at = 9; const last = st.over === 'win', n = st.row || 0; best('row', n); if (n && f.t === 'C') bump('cargo');
+  await wait(last ? .75 : combo ? .45 : .05); if (!ok()) return;
+  if (!t.back.length && (n || last)) { tell(last ? 'Everyone made it!' : n > 1 ? n + ' perfect flights in a row!' : 'Perfect flight!', 1.3); Sound.play('combo', n); for (let i = 0; i < Math.min(3, n); i++) wait(i * .12).then(() => ok() && confetti()); for (const a of acts.values()) if (a.sp === 'world') a.hop = 1; }
+  if (t.back.length) { // land and let the stuck ones off at the lounge
+    tw(pos, { v: pos.v + 460 }, .8, 'io'); tw(F, { alt: 0 }, .75, 'io').then(() => ok() && dust()); await camSet(0, .78); if (!ok()) return; F.door = 0; F.spin = .15;
+    for (const p of t.back) { const a = acts.get(p.id), P = planePos(), s = spot(p); a.x = P.x + a.x * P.s; a.y = P.y + a.y * P.s; a.sp = 'quay'; a.busy = 1; Sound.play('undo'); tw(a, { x: s.x, y: s.y }, .36, 'io', 46).then(() => { a.busy = 0; a.sq = 1; tw(a, { sq: 0 }, .3, 'out'); }); await wait(.13); if (!ok()) return; }
+    await wait(.2); if (!ok()) return; F.door = 1; F.spin = 1;
+  }
+  const lost = Math.max(0, shown) - Math.max(0, V.spare(st)); if (!last && lost > 0) loseLives(lost); shown = V.spare(st); F.trip = null;
+  if (!last) {
+    camSet(0, .5); await tw(F, { x: X1 + 60 }, .5, 'in'); if (!ok()) return;
+    for (const a of acts.values()) if (a.sp === 'world') a.sp = 'gone'; isles = [];
+    if (V.ferry(st) && !st.over) {
+      Object.assign(F, { f: V.ferry(st), x: X0 - 420, full: 0, door: 0, alt: 0, spin: .15, tilt: 0 });
+      cats.forEach((c, i) => { if (c && !V.locked(st, i)) { catGo[i] = { x: 0, up: 1 }; bump('cats'); Sound.play('meow'); wait(.35).then(() => ok() && tw(catGo[i], { x: 1 }, .8, 'in')).then(() => ok() && (catGo[i] = null)); } });
+      wait(.15).then(() => ok() && place(.3)); await tw(F, { x: 0 }, .55, 'out'); if (!ok()) return;
+    }
+  }
+  F.pos = null; busy = false; spd = 1; homeN = st.home; buttons();
+  if (st.over) finish(); else if (no === 0 && !day) guide();
+  if (!st.over && !V.moves(st).length) tell('Nobody can board. Take off now.');
+}
+/* Out of the door, chute open, down to the island */
+async function jump(a, isle, n) {
+  if (!a) return; const my = gen; a.mood = 'happy'; a.walk = 1; await tw(a, { x: -136 }, .12, 'in'); if (my !== gen) return;
+  const P = planePos(), k = isle.n++; a.x = P.x - 140 * P.s + scr; a.y = P.y - 35 * P.s; a.sp = 'world'; a.walk = 0; a.ch = 0; a.sc = P.s; Sound.play('off', n);
+  wait(.1).then(() => my === gen && tw(a, { ch: 1 }, .25, 'back')); const x = isle.x - 52 + (k % 6) * 21;
+  await tw(a, { x, y: Y.isl + 2 - (k % 2) * 5, sc: .72 }, RM ? .4 : 1.05, 'drop'); if (my !== gen) return;
+  homeN++; a.sq = 1; tw(a, { sq: 0 }, .3, 'out'); tw(a, { ch: 0 }, .22, 'in'); Sound.play('land', n); burst(x - scr, a.y - 24, A.STOPS[a.p.c].c, 7);
+}
+function loseLives(n) { const s = Math.max(0, shown); for (let i = 0; i < n; i++) { const p = lifeAt(s - 1 - i); parts.push({ k: 'life', x: p.x, y: p.y, vx: -30 + Math.random() * 60, vy: -210, g: 560, t: 0, d: 1, r: 0 }); } Sound.play('lose1'); }
+/* Rewinds k moves. Cuts a flight short if one is playing. */
+function rewind(k) {
+  if (mode !== 'play' || !hist.length || k < 1) return; const o = st, cut = !!(busy || F.trip); gen++;
+  while (k-- && hist.length) { st = hist.pop(); path.pop(); }
+  const old = tws; tws = []; for (const t of old) t.res(); hint = null; say = []; $('say').hidden = true; toast = null; catGo = []; isles = []; busy = false; spd = 1; cam = 0; cx.v = 0;
+  for (const a of acts.values()) Object.assign(a, { busy: 0, sc: 1, sq: 0, walk: 0, z: 0, hop: 0, sh: 0, note: 0, ch: 0 });
+  Object.assign(F, { f: V.ferry(st), full: V.weight(st.deck), door: 0, dy: 0, x: 0, trip: null, pos: null, at: -1, alt: 0, spin: .15, tilt: 0 }); shown = V.spare(st); homeN = st.home; undone = true; Sound.play('undo');
+  if (cut || o.f !== st.f) { F.x = -30; tw(F, { x: 0 }, .3, 'out'); } place(.2); store(); buttons(); if (no === 0 && !day) guide();
+}
+const undo = () => { if (!(busy && st.over === 'win')) rewind(1); };
+/* Tap someone on board: they and everyone who boarded after them go back where they came from */
+function unboard(p) {
+  if (busy || !st.deck.includes(p)) return; let k = 0, i = hist.length, n = st.deck.length; while (i > 0 && hist[i - 1].f === st.f) { k++; i--; if (!hist[i].deck.includes(p)) break; }
+  D.seen.off = 9; rewind(k); if (n - st.deck.length > (p.l ? 2 : 1)) tell('Everyone behind them stepped off too.');
+}
+/* How many moves back was the level still winnable? */
+function rescue() { let k = 0; for (let i = hist.length - 1; i >= 0; i--) { k++; if (V.solve(hist[i], { nodes: 60000 })) break; } return k; }
+function askHint() {
+  if (busy || mode !== 'play' || st.over) return; if (say.length) return nextSay();
+  const r = V.solve(st, { nodes: 220000 }); Sound.play('tap');
+  if (r === null) { const k = rescue(); return tell('No way to win from here. Undo ' + k + (k > 1 ? ' moves.' : ' move.'), 3.5); } if (!r) return tell('This one’s a knot! Undo a few moves.', 3);
+  hinted = true; hint = r[0]; store(); buttons(); if (hint.h) tell('Take off now.');
+}
+let stamps = [], gain = null, lastPath = [];
+function finish() {
+  const win = st.over === 'win', my = gen; let n = 0; lastPath = path.slice(); keep(null);
+  if (win) {
+    const sp = V.spare(V.start(lv)); n = st.waste === 0 ? 3 : st.waste <= Math.ceil(sp / 2) ? 2 : 1; if (hinted) n = Math.min(2, n);
+    gain = { stars: Math.max(0, n - ((day ? D.daily[day] : D.stars[no]) || 0)), t0: total(), done: [] }; bump('home', lv.q.flat().length); bump('clock', lv.q.flat().filter(p => p.d).length); if (!undone && !day && no > 4) bump('clean');
+    if (day) { D.daily[day] = Math.max(D.daily[day] || 0, n); best('streak', streak()); } else { D.stars[no] = Math.max(D.stars[no] || 0, n); D.open = Math.max(D.open, no + 2); } delete losses[no]; stamps = []; for (const p of lv.q.flat()) { const c = A.STOPS[p.c].id, t0 = tier(c); D.city[c] = (D.city[c] || 0) + 1; if (tier(c) > t0) stamps.push(c); } for (const m of MISSIONS) if (!D.done[m.id] && m.val() >= m.goal) { D.done[m.id] = 1; gain.done.push(m); } Sound.play('win'); for (let i = 0; i < 5; i++) setTimeout(() => my === gen && confetti(), i * 220);
+  } else { losses[no] = (losses[no] || 0) + 1; Sound.play('lose'); }
+  save(); setTimeout(() => my === gen && endCard(win, n), win ? 950 : 500);
+}
+function streak() { let n = 0; const d = new Date(); if (!D.daily[dayKey(d)]) d.setDate(d.getDate() - 1); while (D.daily[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); } return n; }
+function endCard(win, n) {
+  const back = lv.q.flat().length - st.home, A1 = $('eA'), B = $('eB'), C = $('eC'), skin = win && A.SKINS.find((s, i) => i && s.need <= total() && !D.seen['f' + i]);
+  if (win) {
+    $('eStars').innerHTML = [1, 2, 3].map(i => STAR.replace('<svg', '<svg class="' + (n >= i ? 'on' : '') + '"')).join(''); for (let i = 0; i < n; i++) setTimeout(() => Sound.play('star', i), 150 + i * 180);
+    $('eT').textContent = n === 3 ? 'Perfect!' : st.waste && n === 1 ? 'Just made it!' : 'Everyone’s home';
+    let s = st.waste === 0 ? hinted ? 'Nobody flew back. Win without hints for three stars.' : 'Nobody had to fly back.' : st.waste + (st.waste > 1 ? ' seats' : ' seat') + ' wasted. Waste none for three stars.';
+    if (stamps.length) s = 'New ' + TIER[tier(stamps[0])] + ' passport stamp: ' + A.CITIES[stamps[0]].name + '!' + (stamps.length > 1 ? ' And ' + (stamps.length - 1) + ' more.' : '');
+    if (skin) { D.seen['f' + A.SKINS.indexOf(skin)] = 1; save(); s = 'New plane unlocked: ' + skin.name + '! Pick it in the hangar.'; }
+    if (day) { const k = streak(); s += k > 1 ? ' That’s ' + k + ' days in a row.' : ' Come back tomorrow for a new one.'; } if (!day && no === N - 1) s = 'You finished the world tour, Captain! From here the flights never end.';
+    $('eP').textContent = s; const more = !day, np = nextPlane(), rows = [];
+    rows.push(gain.stars ? `<li>${STAR}<span>+${gain.stars} ${gain.stars > 1 ? 'stars' : 'star'}</span></li>` : `<li class="dim">${STAR}<span>No new stars. Your best stays.</span></li>`);
+    for (const m of gain.done) rows.push(`<li>${STAR}<span>Mission done: ${m.name}, +3 stars</span></li>`);
+    if (np) { const from = Math.max(0, ...A.SKINS.filter(k => k.need < np.need).map(k => k.need)), pc = v => Math.max(0, Math.min(100, (v - from) / (np.need - from) * 100)); rows.push(`<li class="np"><canvas width="240" height="130"></canvas><span>${np.need - total()} more ${np.need - total() > 1 ? 'stars' : 'star'} for ${np.name}<i><u style="width:${pc(gain.t0)}%" data-w="${pc(total())}"></u></i></span></li>`); }
+    $('eGain').innerHTML = rows.join(''); $('eGain').hidden = false; const pc = $('eGain').querySelector('canvas'); if (pc) { const x = pc.getContext('2d'); x.scale(.6, .6); x.translate(200, 190); A.plane(x, { t: 'N', cap: 5 }, np, A.THEMES[0], 1, { full: 0 }); } const u = $('eGain').querySelector('u'); if (u) setTimeout(() => u.style.width = u.dataset.w + '%', 500);
+    $('eS').hidden = !day; A1.textContent = more ? 'Next level' : 'Home'; A1.onclick = () => { shut(); more ? begin(no + 1) : title(); };
+    B.textContent = 'Play again'; B.onclick = () => { shut(); begin(no, day); }; C.textContent = skin ? 'Hangar' : stamps.length ? 'Passport' : 'Levels'; C.onclick = () => { const s = stamps.length; shut(); title(); skin ? openFleet() : s ? openPass() : openMap(); };
+  } else {
+    $('eGain').hidden = $('eS').hidden = true; $('eStars').innerHTML = '<canvas width="240" height="240"></canvas>'; const c = $('eStars').firstChild.getContext('2d'); c.translate(125, 214); c.scale(3, 3); A.gull(c, 1); const early = st.f < lv.f.length;
+    $('eT').textContent = st.late ? 'Missed connection' : early ? 'Not enough seats' : 'Left behind'; const who = back + (back > 1 ? ' travelers' : ' traveler'), k = rescue();
+    $('eP').textContent = (st.late ? 'A traveler with a clock ran out of flights.' : early ? 'The seats left can’t fit the ' + who + ' still waiting.' : who + ' missed the last plane.') + (k > 1 ? ' It went wrong ' + k + ' moves ago.' : '');
+    A1.textContent = k > 1 ? 'Go back to that move' : 'Undo'; A1.onclick = () => { shut(); rewind(k); }; B.textContent = 'Restart'; B.onclick = () => { shut(); begin(no, day); };
+    const skip = !day && losses[no] >= 3; C.textContent = skip ? 'Skip level' : 'Levels'; C.onclick = () => { shut(); if (skip) { D.open = Math.max(D.open, no + 2); save(); begin(no + 1); } else { title(); openMap(); } };
+  }
+  ended = true; $('end').showModal(); A1.focus();
+}
+/* Spoiler-free daily result to paste anywhere: one square per flight */
+$('eS').onclick = async () => {
+  let s = V.start(lv), t = ''; for (const m of lastPath) { const r = V.play(s, m); s = r.s; if (r.ev && r.ev.trip) t += r.ev.trip.back.length ? '🟨' : '🟩'; } const n = D.daily[day] || 0, txt = 'Chute Route, daily flight ' + day + '\n' + t + ' ' + '★'.repeat(n) + '☆'.repeat(3 - n); let ok = false;
+  try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) { const a = document.createElement('textarea'); a.value = txt; $('end').append(a); a.select(); try { ok = document.execCommand('copy'); } catch (e) {} a.remove(); }
+  $('eS').textContent = ok ? 'Copied. Paste it anywhere!' : 'Copying is blocked here'; setTimeout(() => $('eS').textContent = 'Copy my result', 2200);
+};
+let ended = false; $('end').addEventListener('cancel', e => e.preventDefault()); $('end').addEventListener('close', () => { if (ended) $('end').showModal(); }); // Esc must not strand the player without the end card
+const shut = () => { ended = false; for (const d of document.querySelectorAll('dialog[open]')) d.close(); };
+
+/* ---------- World tour, hangar, passport, settings ---------- */
+const postcards = {};
+function postcard(i) { if (postcards[i]) return postcards[i]; const c = document.createElement('canvas'), t = A.THEMES[i], set = i > 1 ? 5 : 0; c.width = 1350; c.height = 300; const x = c.getContext('2d'); x.scale(1.5, 1.5); x.fillStyle = A.grad(x, 0, 150, t.sky); x.fillRect(0, 0, 900, 200); x.fillStyle = A.grad(x, 130, 200, [t.sea[0], t.sea[1]]); x.fillRect(0, 132, 900, 70); for (let k = 0; k < 5; k++) { x.save(); x.translate(90 + k * 180, 166); x.scale(.86, .86); A.island(x, set + k, t, 1); x.restore(); } return postcards[i] = c.toDataURL('image/jpeg', .88); }
+function openMap() {
+  $('mStars').innerHTML = total() + ' ' + STAR; const top = D.all ? Math.max(N, D.open) : D.open, pages = Math.max(4, Math.ceil(Math.max(top, 1) / 10));
+  $('mList').innerHTML = Array.from({ length: pages }, (_, c) => [A.THEMES[c % 4], c]).map(([t, c]) => `<section class="chap" style="background-color:${t.sea[1]};background-image:url(${postcard(c % 4)})"><h3>${c < 4 ? t.name : 'Endless Skies ' + (c - 3)}</h3><p>${CHAP[c] || 'Flights without end, every twist mixed in.'}</p><ol>${Array.from({ length: 10 }, (_, i) => { const n = c * 10 + i, s = D.stars[n] || 0; return `<li><button class="lv${i === 9 ? ' hard' : ''}${n === D.open - 1 && !s ? ' now' : ''}" data-n="${n}" ${n < top ? '' : 'disabled'} aria-label="Level ${n + 1}${s ? ', ' + s + ' stars' : n < top ? '' : ', locked'}">${n + 1}${s ? '<span>' + STAR.repeat(s) + '</span>' : ''}</button></li>`; }).join('')}</ol></section>`).join('');
+  $('map').showModal(); const b = $('mList').querySelector('.now'); if (b) b.scrollIntoView({ block: 'center' });
+}
+$('mList').onclick = e => { const b = e.target.closest('.lv'); if (b) { Sound.play('tap'); shut(); begin(+b.dataset.n); } };
+function openFleet() {
+  const s = total(); $('fStars').innerHTML = s + ' ' + STAR; A.SKINS.forEach((k, i) => { if (k.need <= s) D.seen['f' + i] = 1; });
+  $('fList').innerHTML = A.SKINS.map((k, i) => `<button class="fs${D.skin === i ? ' on' : ''}" data-i="${i}" ${k.need <= s || D.all ? '' : 'disabled'}><canvas width="720" height="389"></canvas>${k.name}<small>${D.skin === i ? 'Flying now' : k.need <= s || D.all ? 'Choose' : (k.need - s) + ' more stars'}</small></button>`).join('');
+  $('fList').querySelectorAll('canvas').forEach((c, i) => { const x = c.getContext('2d'); x.scale(1.75, 1.75); x.translate(209, 190); A.plane(x, { t: 'N', cap: 5 }, A.SKINS[i], A.THEMES[0], 1, { full: 0 }); }); if (!$('fleet').open) $('fleet').showModal();
+}
+$('fList').onclick = e => { const b = e.target.closest('.fs'); if (b) { D.skin = +b.dataset.i; save(); Sound.play('takeoff'); openFleet(); } };
+function openPass() {
+  $('pTotal').textContent = Object.values(D.city).reduce((a, b) => a + b, 0) + ' flown'; $('pList').innerHTML = A.CITIES.map((c, i) => { const n = D.city[i] || 0, k = tier(i); return `<div class="stamp"><canvas width="260" height="260"></canvas><b>${c.name}</b><small>${k > 2 ? n + ' travelers' : n + ' of ' + TIERS[k] + ' for ' + TIER[k + 1]}</small><i><u style="width:${Math.min(100, n / TIERS[Math.min(2, k)] * 100)}%"></u></i></div>`; }).join('');
+  $('pList').querySelectorAll('canvas').forEach((c, i) => { const x = c.getContext('2d'); x.translate(130, 130); A.stamp(x, i, 118, tier(i)); }); $('mis').innerHTML = MISSIONS.map(m => { const v = Math.min(m.goal, m.val()), ok = D.done[m.id]; return `<li class="${ok ? 'ok' : ''}">${STAR}<div><b>${m.name}</b><small>${m.text}</small><i><u style="width:${v / m.goal * 100}%"></u></i></div><em>${ok ? 'Done' : v + '/' + m.goal}</em></li>`; }).join(''); $('pass').showModal();
+}
+/* ---------- How to play: the same art, one idea per picture ---------- */
+const TWISTS = [['Luggage', 'Takes two seats.', 5, g => A.person(g, { c: 1, id: 2, w: 2 }, { t: 1 })], ['Umbrella', 'Hides who it is until they reach the front.', 10, g => { A.coat(g, 1, 1); A.umbrella(g, 1, 1, 0); }], ['Sleeping cat', 'Blocks its line until that many planes have left.', 14, g => { g.translate(0, -8); g.scale(1.1, 1.1); A.cat(g, 1, 2, 1); }], ['Holding hands', 'Board together, once both are at the front.', 20, g => { for (const [x, c] of [[-19, 0], [19, 2]]) { g.save(); g.translate(x, 0); A.person(g, { c, id: c + 3, w: 1 }, { t: 1 }); g.restore(); } A.life(g, 0, -12, 6); }], ['Cargo plane', 'First in, first out. The rule flips.', 25, g => { g.scale(1.7, 1.7); g.translate(0, -14); A.miniPlane(g, { t: 'C' }); }], ['Tight connection', 'Must be home within that many flights.', 30, g => { A.person(g, { c: 4, id: 5, w: 1 }, { t: 1 }); A.clock(g, 1, 2); }]];
+const at = (x, px, py, s, f) => { x.save(); x.translate(px, py); x.scale(s, s); f(x); x.restore(); };
+const SCENES = [
+  ['Your goal', 'Get every traveler home. The color and the sign on their coat show their city.', x => { at(x, 215, 128, .82, g => A.island(g, 3, A.THEMES[0], 1)); at(x, 80, 112, 1.35, g => A.person(g, { c: 3, id: 5, w: 1 }, { t: 1, mood: 'happy' })); }],
+  ['Tap to board', 'Tap the front of a line. They take the free seat deepest in the plane.', x => { at(x, 205, 104, .56, g => A.plane(g, { t: 'N', cap: 5, route: [0] }, A.SKINS[0], A.THEMES[0], 1, { full: 1, inside: () => { g.save(); g.translate(98, -35); A.person(g, { c: 4, id: 3, w: 1 }, { t: 1 }); g.restore(); } })); at(x, 60, 150, .95, g => A.person(g, { c: 1, id: 4, w: 1 }, { t: 1 })); at(x, 72, 128, .8, g => A.hand(g, 0, 0, 0)); }],
+  ['Last in, first out', 'There is one door, at the tail. Whoever boarded last jumps first. So board the last city on the route first.', x => { at(x, 170, 128, .8, g => { const f = { t: 'N', cap: 5, route: [0, 1, 2] }, d = [{ c: 2, id: 4, w: 1 }, { c: 1, id: 2, w: 1 }, { c: 0, id: 3, w: 1 }], X = A.deckX(f, d); A.plane(g, f, A.SKINS[0], A.THEMES[0], 1, { full: 3, gear: 0, inside: () => d.forEach((p, i) => { g.save(); g.translate(X[i], -35); A.person(g, p, { t: 1 }); g.restore(); el(g, X[i] - 13, -92, 9, 9, '#16294D'); g.fillStyle = '#fff'; g.font = "12px 'Paytone One'"; g.textAlign = 'center'; g.fillText(3 - i, X[i] - 13, -87.8); }) }); }); }],
+  ['Watch the badges', 'A green tick means they can jump. A red mark means someone blocks them. Tap anyone on board to let them step off again.', x => { [[95, 0, ''], [225, 1, 'sad']].forEach(([px, bad, mood]) => at(x, px, 128, 1.55, g => { A.person(g, { c: bad ? 2 : 0, id: 3, w: 1 }, { t: 1, mood }); el(g, -15, -52, 9, 9, '#fff'); el(g, -15, -52, 7.4, 7.4, bad ? '#EE4B42' : '#22B07A'); if (bad) { rr(g, -16.1, -56.4, 2.2, 5.4, 1, '#fff'); el(g, -15, -48.6, 1.3, 1.3, '#fff'); } else line(g, [-18.4, -52, -16, -49.2, -11.4, -54.6], 2.2, '#fff'); })); }],
+  ['Lives', 'A stuck traveler flies back and costs a life. So does every empty seat when you take off early. Run out and someone stays behind.', x => { for (let i = 0; i < 3; i++) at(x, 105 + i * 56, 84, 2.6, g => { if (i === 2) g.globalAlpha = .28; A.life(g, 0, 0, 8); }); }],
+  ['What you earn', 'Three stars: nobody flies back and no hints. Stars unlock new planes. Travelers fill your passport with stamps, and missions pay extra stars.', x => { at(x, 215, 122, .62, g => A.plane(g, { t: 'N', cap: 4 }, A.SKINS[3], A.THEMES[0], 1, { full: 0 })); at(x, 55, 88, 1, g => A.stamp(g, 1, 38, 3)); }]
+];
+function openHow() {
+  $('hList').innerHTML = SCENES.map(([t, d]) => `<section><canvas width="640" height="336"></canvas><h3>${t}</h3><p>${d}</p></section>`).join('') + '<h3 class="tw">Twists on the way</h3>' + TWISTS.map(([t, d, n]) => `<div class="twist"><canvas width="180" height="180"></canvas><div><b>${t}</b><p>${d}</p><small>${D.open > n || D.all ? 'You know this one' : 'From level ' + (n + 1)}</small></div></div>`).join('');
+  $('hList').querySelectorAll('section canvas').forEach((c, i) => { const x = c.getContext('2d'); x.scale(2, 2); x.fillStyle = A.grad(x, 0, 168, ['#7CCBEE', '#D8F1F7']); x.fillRect(0, 0, 320, 168); x.fillStyle = 'rgba(255,255,255,.55)'; x.fillRect(0, 150, 320, 18); SCENES[i][2](x); }); $('hList').querySelectorAll('.twist canvas').forEach((c, i) => { const x = c.getContext('2d'); x.scale(2, 2); x.translate(45, 78); x.scale(1.15, 1.15); TWISTS[i][3](x); });
+  for (const d of document.querySelectorAll('dialog[open]')) if (d.id !== 'end') d.close(); $('how').showModal(); $('how').scrollTop = 0;
+}
+$('tHow').onclick = $('sHow').onclick = () => { Sound.play('tap'); openHow(); };
+$('tPass').onclick = () => { Sound.play('tap'); openPass(); };
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => { Sound.play('tap'); b.closest('dialog').close(); };
+for (const [i, k] of [['sSnd', 's'], ['sMus', 'm'], ['sFast', 'fast'], ['sHap', 'hap'], ['sAll', 'all']]) { $(i).checked = D[k]; $(i).onchange = e => { D[k] = e.target.checked; save(); if (k === 's' || k === 'm') Sound.set(k, D[k]); }; } Sound.on.s = D.s; Sound.on.m = D.m;
+let sure = 0;
+$('sWipe').onclick = () => { if (!sure) { sure = 1; $('sWipe').textContent = 'Tap again to erase everything'; setTimeout(() => { sure = 0; $('sWipe').textContent = 'Reset progress'; }, 3500); return; } try { localStorage.removeItem(KEY); } catch (e) {} D = { ...FRESH(), s: D.s, m: D.m, hap: D.hap, fast: D.fast }; save(); shut(); $('sAll').checked = false; sure = 0; $('sWipe').textContent = 'Reset progress'; title(); };
+$('sRe').onclick = () => { shut(); begin(no, day); };
+$('tSet').onclick = $('bSet').onclick = e => { $('sRe').hidden = mode !== 'play'; Sound.play('tap'); $('set').showModal(); }; $('bMap').onclick = () => { Sound.play('tap'); title(); openMap(); };
+$('bUndo').onclick = undo; $('bHint').onclick = askHint; $('bHorn').onclick = () => act({ h: 1 }); $('sayB').onclick = nextSay;
+$('tPlay').onclick = () => { Sound.wake(); Sound.play('takeoff'); const c = D.cur; if (c && !c.day && c.v === LV) return begin(c.n, null, c); let n = D.open - 1; for (let i = 0; i < D.open; i++) if (!D.stars[i]) { n = i; break; } begin(n); };
+function openDaily() {
+  Sound.play('tap'); const now = new Date(), d = dayKey(now), c = D.curD, got = D.daily[d] || 0, mid = c && c.day === d && c.v === LV && c.path.length, n = streak(), L = (x, o) => x.toLocaleDateString('en-US', o);
+  $('dDate').textContent = L(now, { day: 'numeric', month: 'long', weekday: 'long' });
+  $('dWeek').innerHTML = Array.from({ length: 7 }, (_, i) => { const x = new Date(now); x.setDate(x.getDate() - 6 + i); const s = D.daily[dayKey(x)]; return `<li class="${s ? 'ok ' : ''}${i === 6 ? 'now' : ''}" aria-label="${L(x, { weekday: 'long' })}: ${s ? s + ' stars' : 'not played'}"><i>${STAR}</i>${i === 6 ? 'Today' : L(x, { weekday: 'short' })}</li>`; }).join('');
+  $('dInfo').textContent = got ? `You earned ${got} ${got > 1 ? 'stars' : 'star'} today.` + (n > 1 ? ` ${n} days in a row!` : ' See you tomorrow.') : n ? `You’re on a ${n}-day streak. Keep it going!` : 'Fly every day to build a streak.';
+  $('dGo').textContent = mid ? 'Continue' : got ? 'Play again' : 'Board now'; $('dGo').onclick = () => { shut(); Sound.play('takeoff'); begin(0, d, mid ? c : null); }; $('daily').showModal(); $('dGo').focus();
+}
+$('tDaily').onclick = openDaily; $('tMap').onclick = () => { Sound.play('tap'); openMap(); }; $('tFleet').onclick = () => { Sound.play('tap'); openFleet(); };
+
+/* ---------- Input ---------- */
+addEventListener('pointerdown', () => Sound.wake(), true); addEventListener('keydown', () => Sound.wake(), true);
+let hover = -1;
+function hit(e) {
+  const x = e.clientX / K + X0, y = e.clientY / K; if (mode !== 'play') return null;
+  if (y > Y.bench - 56 && y < Y.bench + 14 && st.bench.length) { let b = -1, bd = 30; st.bench.forEach((p, i) => { const d = Math.abs(acts.get(p.id).x - x); if (d < bd) { bd = d; b = i; } }); if (b >= 0) return { b }; }
+  if (!busy && st.deck.length) { const P = planePos(); if (y > P.y - 100 * P.s && y < P.y - 22 * P.s) { let b = null, bd = 27; for (const p of st.deck) { const d = Math.abs(P.x + acts.get(p.id).x * P.s - x); if (d < bd) { bd = d; b = p; } } if (b) return { off: b }; } }
+  if (y > Y.q - 58) { let b = -1, bd = 42; lv.q.forEach((q, i) => { const d = Math.abs(qx(i) - x); if (d < bd) { bd = d; b = i; } }); if (b >= 0) return { q: b }; } return null;
+}
+cv.addEventListener('pointerdown', e => { if (e.button) return; if (busy) { spd = 3; return; } if (mode === 'play' && say.length) return nextSay(); const m = hit(e); if (m) return m.off ? unboard(m.off) : act(m); const t = what(e); if (t) { Sound.play('tap'); tell(t, 3.4); } });
+/* Tap anything on the board that isn't a move and it explains itself */
+function what(e) {
+  if (mode !== 'play') return; const y = e.clientY / K, x = e.clientX / K + X0, c = V.ferry(st) && V.ferry(st).t === 'C', B = pill();
+  if (y > Y.route - 16 && y < Y.route + 62) return c ? 'Cargo plane: whoever boards first jumps first.' : 'The plane visits these cities from left to right.';
+  if (y > Y.strip - 2 && y < Y.strip + 48 && st.f < lv.f.length - 1) return 'Coming up: seats and route of the next planes.';
+  if (y > Y.quay && y < Y.quay + 38 && x > B.x - 12 && x < B.x + B.w + 12) return B.has && x < B.x + B.a + 10 ? 'You lose a life for every seat that is wasted.' : homeN + ' of ' + acts.size + ' travelers are home. Bring them all.';
+  if (y > Y.bench - 40 && y < Y.bench + 12) return 'Travelers who fly back wait here. Tap to board them.';
+}
+cv.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; const m = hit(e); hover = m && m.q !== undefined ? m.q : -1; cv.style.cursor = m && !busy ? 'pointer' : ''; });
+addEventListener('keydown', e => { if (mode !== 'play' || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase(); if (busy) { spd = 3; return; }
+  if (k >= '1' && k <= '9') { const i = +k - 1; if (i < lv.q.length) act({ q: i }); else if (st.bench[i - lv.q.length]) act({ b: i - lv.q.length }); } else if (k === 't') act({ h: 1 }); else if (k === 'u' || k === 'z') undo(); else if (k === 'h') askHint(); else if (k === 'enter' && say.length && document.activeElement !== $('sayB')) nextSay(); });
+
+/* ---------- Particles ---------- */
+const rnd = (a, b) => a + Math.random() * (b - a);
+function trail() { const P = planePos(); if (P.x > X1 + 150 || P.x < X0 - 150) return; parts.push({ k: 'puff', x: P.x - 196 * P.s, y: P.y - rnd(56, 84) * P.s, vx: rnd(-150, -90), vy: rnd(-6, 6), g: 0, t: 0, d: rnd(.5, 1), r: rnd(3, 6) * P.s }); }
+function dust() { if (!RM) for (let i = 0; i < 12; i++) parts.push({ k: 'puff', x: 200 + rnd(-60, 90), y: Y.sea, vx: rnd(-90, 20), vy: rnd(-30, -4), g: 0, t: 0, d: rnd(.4, .8), r: rnd(4, 9) }); }
+function burst(x, y, c, n) { if (!RM) for (let i = 0; i < n; i++) parts.push({ k: i % 3 ? 'dot' : 'heart', x, y, vx: rnd(-90, 90), vy: rnd(-150, -40), g: 260, t: 0, d: rnd(.5, .9), r: rnd(2.4, 4.6), c, w: 1 }); }
+function confetti() { if (RM) return; const x = rnd(X0 + 60, X1 - 60), y = rnd(90, Y.sea - 60); for (let i = 0; i < 42; i++) { const a = rnd(0, 6.28), v = rnd(60, 250); parts.push({ k: 'conf', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, g: 210, t: 0, d: rnd(1, 1.9), r: rnd(3, 6), c: A.STOPS[i % 5].c, a: rnd(0, 6) }); } }
+function drawParts(dt) {
+  parts = parts.filter(p => { p.t += dt; p.vy += p.g * dt; p.vx *= p.k === 'conf' ? .985 : 1; p.x += p.vx * dt; p.y += p.vy * dt; return p.t < p.d; });
+  for (const p of parts) {
+    const k = p.t / p.d;
+    if (p.k === 'puff') { g.globalAlpha = (1 - k) * .75; el(g, p.x, p.y, p.r * (1 + k * 1.8), p.r * (1 + k * 1.8), '#fff'); }
+    else if (p.k === 'dot') { g.globalAlpha = 1 - k * k; el(g, p.x, p.y, p.r, p.r, p.c); }
+    else if (p.k === 'heart') { g.globalAlpha = 1 - k * k; heart(p.x, p.y, p.r * 1.5, '#FF5C7A'); }
+    else if (p.k === 'conf') { g.globalAlpha = Math.min(1, (1 - k) * 3); g.save(); g.translate(p.x, p.y); g.rotate(p.a + p.t * 5); g.scale(1, Math.cos(p.t * 9 + p.a)); rr(g, -p.r / 2, -p.r / 3, p.r, p.r * .7, 1, p.c); g.restore(); }
+    else if (p.k === 'life') { g.globalAlpha = 1 - k * k; g.save(); g.translate(p.x, p.y); g.rotate(p.t * 3); A.life(g, 0, 0, 9); g.restore(); }
+    g.globalAlpha = 1;
+  }
+}
+function heart(x, y, r, c) { g.beginPath(); g.moveTo(x, y + r); g.bezierCurveTo(x - r * 1.6, y - r * .1, x - r * .7, y - r * 1.1, x, y - r * .3); g.bezierCurveTo(x + r * .7, y - r * 1.1, x + r * 1.6, y - r * .1, x, y + r); g.fillStyle = c; g.fill(); }
+
+/* ---------- Drawing ---------- */
+function layer(key, w, h, fn) { if (cache[key]) return cache[key]; const c = document.createElement('canvas'), s = K * dpr; c.width = Math.ceil(w * s); c.height = Math.ceil(h * s); const x = c.getContext('2d'); x.scale(s, s); fn(x); return cache[key] = c; }
+const clouds = Array.from({ length: 6 }, (_, i) => ({ x: i * 190 + (i * 67 % 90), y: 26 + (i * 53 % 90), s: .7 + (i * 37 % 60) / 100, v: 3 + i % 3 * 2 })), puffs = Array.from({ length: 5 }, (_, i) => ({ x: i * 263, y: (i * 71) % 130, s: 1.1 + i % 3 * .35 }));
+const mod = (a, n) => ((a % n) + n) % n, sunX = () => theme === 3 ? 318 : theme === 2 ? 118 : 306;
+function cloud(x, y, s, c) { g.fillStyle = c; g.beginPath(); for (const [a, b, w, h] of [[0, 0, 34, 13], [-20, 5, 22, 9], [22, 5, 26, 9], [8, -8, 18, 13], [-8, -5, 14, 10]]) { g.moveTo(x + (a + w) * s, y + b * s); g.ellipse(x + a * s, y + b * s, w * s, h * s, 0, 0, 7); } g.fill(); }
+function sky(t) {
+  const w = X1 - X0, low = Y.hz; g.fillStyle = A.grad(g, 0, low, t.sky); g.fillRect(X0, 0, w, low + 3);
+  if (t.sun) { const sx = sunX(), sy = mode === 'title' ? VH * .2 : theme === 2 ? Y.sea - 92 : Y.route - 4; g.globalAlpha = .16; el(g, sx, sy, 78, 78, t.sun); el(g, sx, sy, 54, 54, t.sun); g.globalAlpha = 1; el(g, sx, sy, 32, 32, t.sun); if (theme === 3) { g.globalAlpha = .25; el(g, sx - 9, sy - 6, 6, 6, '#B9A98A'); el(g, sx + 10, sy + 8, 8, 8, '#B9A98A'); g.globalAlpha = 1; } }
+  if (theme === 3) for (let i = 0; i < 60; i++) { g.globalAlpha = .35 + .5 * Math.abs(Math.sin(T * .8 + i)); el(g, X0 + mod(i * 137.5, w), (i * 71) % (low - 60), 1 + i % 3 * .45, 1 + i % 3 * .45, '#fff'); }
+  g.globalAlpha = theme === 1 ? .8 : .66; for (const c of clouds) cloud(X0 - 80 + mod(c.x + T * c.v - scr * .06, Math.max(w + 160, 1140)), 70 + c.y, c.s, t.cloud); g.globalAlpha = 1;
+}
+function sea(t) { // seen only in flight
+  const y0 = Y.hz, title = mode === 'title', end = title ? VH : Y.quay + Y.slide, al = g.globalAlpha; g.fillStyle = A.grad(g, y0, end + 30, t.sea); g.fillRect(X0, y0, X1 - X0, VH + 4 - y0); g.fillStyle = t.foam; g.globalAlpha = al * .5; g.fillRect(X0, y0, X1 - X0, 1.6);
+  if (t.sun) { g.fillStyle = t.sun; for (let i = 0; i < (title ? 22 : 8); i++) { g.globalAlpha = al * .36 * (1 - i / 24); const w = (26 + i * 3) * (.55 + .45 * Math.sin(T * 1.6 + i * 1.9)); rr(g, sunX() - w / 2 + Math.sin(T + i) * 4, y0 + 5 + i * 8 + i * i * .25, w, 2.2, 1.1); g.fill(); } }
+  g.strokeStyle = t.foam; g.lineCap = 'round';
+  for (let y = y0 + 9, r = 0; y < end; y += 12 + r * 2, r++) { const sp = 84 + r * 11, ln = 10 + r * 1.6; g.lineWidth = 1.4 + r * .1; g.globalAlpha = al * .24; g.beginPath(); for (let x = X0 - mod(scr * (.5 + r * .06) + r * 41 + Math.sin(T * .7 + r) * 9 - X0, sp); x < X1 + ln; x += sp) { const q = y + Math.sin(T * 1.3 + x * .02 + r) * 1.6; g.moveTo(x - ln / 2, q); g.quadraticCurveTo(x, q - 3.2, x + ln / 2, q); } g.stroke(); }
+  g.globalAlpha = al;
+}
+function airport(t, sl) { // skyline, grass and runway; slides away below as the plane climbs
+  const a = Math.max(0, Math.min(1, 1.25 - cam * 1.7)); if (a <= 0) return; const hz = Y.sea - 36, w = X1 - X0; g.save(); g.globalAlpha = a; g.translate(0, sl);
+  [[0, .16], [1, .34]].forEach(([l, p]) => { const c = layer('sky' + theme + l, 900, 190, x => A.skyline(x, 900, 189, t, l, V.rng(theme * 7 + l + 3))); for (let x = X0 - mod(scr * p - X0 + l * 300, 900); x < X1; x += 899.5) g.drawImage(c, x, hz - 187, 900, 190); });
+  g.fillStyle = t.land; g.fillRect(X0, hz, w, 40); g.fillStyle = t.land2; g.fillRect(X0, hz + 13, w, 30); g.fillStyle = t.road; g.fillRect(X0, Y.sea - 14, w, 60); g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(X0, Y.sea - 14, w, 2.5);
+  g.fillStyle = '#FFD24A'; for (let x = X0 - mod(scr - X0, 46); x < X1; x += 46) g.fillRect(x, Y.sea + 9, 25, 3.4); for (let x = X0 - mod(scr - X0, 92); x < X1; x += 92) { el(g, x, Y.sea - 16, 5, 5, 'rgba(255,230,140,.25)'); el(g, x, Y.sea - 16, 2.1, 2.1, theme === 3 ? '#FFE9A8' : '#fff'); } g.restore();
+}
+function person(a, x, y, s) {
+  const sh = a.sh > 0 ? Math.sin(a.sh * 60) * 4 * a.sh * 2 : 0, sw = a.ch > 0 ? Math.sin(T * 3.2 + a.p.id) * .1 * a.ch : 0; g.save(); g.translate(x + sh, y - (a.z || 0)); g.scale(s * a.sc, s * a.sc); if (sw) { g.translate(0, -90); g.rotate(sw); g.translate(0, 90); }
+  if (a.ch > 0) A.chute(g, a.p.c, T, a.ch, a.p.id); const o = { t: T, mood: a.mood, walk: a.walk ? T * 3.4 : 0, squash: a.sq || 0, shadow: a.sp === 'plane' || a.z > 2 || a.ch > 0 ? 0 : 1 };
+  if (a.rev < .35) A.coat(g, T, a.p.id); else A.person(g, a.p, o); if (a.rev < 1) A.umbrella(g, T, a.p.id, a.rev); if (a.p.d && st && a.sp !== 'world') A.clock(g, T, Math.max(0, a.p.d - (F.trip ? F.trip.n : st.f))); g.restore();
+  if (mode === 'play' && a.sp === 'plane' && !F.trip && !a.busy) { // live preview: tick = will jump, ! = stuck
+    const X = x - 13 * s, Yb = y - 58 * s, ok = a.ok; el(g, X, Yb, 8, 8, '#fff'); el(g, X, Yb, 6.6, 6.6, ok ? '#22B07A' : '#EE4B42'); if (ok) line(g, [X - 3, Yb + .2, X - .8, Yb + 2.6, X + 3.2, Yb - 2.4], 2, '#fff'); else { rr(g, X - 1, Yb - 4, 2, 4.8, 1, '#fff'); el(g, X, Yb + 3, 1.2, 1.2, '#fff'); }
+  } else if (a.note > 0) { g.save(); g.translate(x - 13 * s, y - 58 * s); g.scale(Math.min(1, a.note * 4), Math.min(1, a.note * 4)); el(g, 0, 0, 9, 9, '#fff'); el(g, 0, 0, 7.4, 7.4, '#EE4B42'); g.fillStyle = '#fff'; g.font = "12px 'Paytone One'"; g.textAlign = 'center'; g.fillText('!', 0, 4.3); g.restore(); }
+}
+function drawPlane(t, sl) {
+  if (!F.f) return; const P = planePos(); if (P.x > X1 + 240 || P.x < X0 - 240) return;
+  if (mode === 'play' && F.alt < .9) { g.globalAlpha = .26 * (1 - F.alt); el(g, P.x, Y.sea + 1 + sl, 150 * P.s, 6, '#0A1030'); g.globalAlpha = 1; }
+  g.save(); g.translate(P.x, P.y); g.scale(P.s, P.s); g.translate(0, -60); g.rotate(F.tilt + (RM ? 0 : Math.sin(T * 1.2) * .012 * F.alt)); g.translate(0, 60);
+  A.plane(g, F.f, A.SKINS[D.skin] || A.SKINS[0], t, T, { full: F.full, idle: !RM, door: F.door, spin: F.spin, gear: Math.max(0, 1 - F.alt * 1.6), air: F.alt > .2 && F.door, inside: () => { for (const a of acts.values()) if (a.sp === 'plane') person(a, a.x, a.y, .95); } }); g.restore();
+}
+/* Status pill: lives left, then how many travelers are home */
+const pill = () => { const L = Math.max(0, shown), has = L || V.spare(V.start(lv)), a = has ? L * 23 + (L ? 46 : 92) : 0, w = a + 92 + (has ? 14 : 0); return { L, has, a, w, x: 200 - w / 2 }; };
+const lifeAt = i => ({ x: pill().x + 11 + i * 23, y: Y.quay + 19 });
+function gate(t, sl) { // where the travelers wait
+  const h = VH - Y.quay + 20; g.save(); g.translate(0, sl); const n = lv.q.length, lw = Math.min(66, 340 / n);
+  const c = layer('gate' + theme + '-' + n + '-' + Math.round(Y.quay) + '-' + Math.round(Y.q), X1 - X0, h, x => {
+    x.fillStyle = t.q; x.fillRect(0, 6, X1 - X0, h); const R = V.rng(3); x.save(); x.beginPath(); x.rect(0, 6, X1 - X0, h); x.clip();
+    for (let y = 16, r = 0; y < h; y += 58, r++) for (let i = -30; i < X1 - X0; i += 72) { if (R() < .4) rr(x, i + 1, y + 1, 70, 56, 2, t.q2); x.globalAlpha = .35; x.strokeStyle = t.ql; x.lineWidth = 1.3; x.strokeRect(i, y, 72, 58); x.globalAlpha = 1; } x.restore();
+    for (let i = -13; i < X1 - X0 + 13; i += 26) { poly(x, [i, 4, i + 13, 4, i + 6, 13, i - 7, 13], '#FFC425'); poly(x, [i + 13, 4, i + 26, 4, i + 19, 13, i + 6, 13], '#2A2F45'); } x.fillStyle = 'rgba(20,15,50,.12)'; x.fillRect(0, 13, X1 - X0, 5);
+    x.translate(-X0, -Y.quay); lv.q.forEach((q, i) => { rr(x, qx(i) - lw / 2, Y.q - 46, lw, VH - Y.q + 90, 16, t.lane); x.lineWidth = 2; x.globalAlpha = .55; x.strokeStyle = t.ql; x.stroke(); x.globalAlpha = 1; poly(x, [qx(i) - 7, Y.q - 50, qx(i), Y.q - 59, qx(i) + 7, Y.q - 50], t.qe); });
+    for (let i = 0; i <= n; i++) { const a = 200 + (i - n / 2) * (n > 1 ? qx(1) - qx(0) : 80); el(x, a, Y.q - 30, 6, 2.6, 'rgba(20,15,50,.22)'); rr(x, a - 1.6, Y.q - 58, 3.2, 28, 1, '#3B4668'); el(x, a, Y.q - 59, 3.6, 3.6, '#EE4B42'); }
+    rr(x, 62, Y.bench - 9, 276, 4, 2, '#3B4668'); for (const b of [80, 200, 320]) rr(x, b - 2, Y.bench - 8, 4, 9, 1, '#3B4668'); for (let i = 0; i < 6; i++) { const a = 64 + i * 46; rr(x, a, Y.bench - 32, 41, 21, 6, '#3E6FB0'); rr(x, a, Y.bench - 32, 41, 6, [6, 6, 0, 0], '#5C8DCE'); rr(x, a - 1, Y.bench - 14, 43, 7, 3.5, '#2F5A94'); } // lounge seats
+  });
+  g.drawImage(c, X0, Y.quay, X1 - X0, h);
+  if (hover >= 0 && !busy) { g.globalAlpha = .4; rr(g, qx(hover) - lw / 2, Y.q - 46, lw, VH - Y.q + 90, 16, '#fff'); g.globalAlpha = 1; }
+  if (F.f && !F.trip && F.alt < .02 && Math.abs(F.x) < 8) { // boarding stairs
+    const x = F.f.t === 'C' ? 338 : 64, top = Y.sea - 36, bot = Y.quay + 12; poly(g, [x - 15, bot, x + 15, bot, x + 10, top, x - 10, top], '#C7D0DC'); for (let i = 0; i < 7; i++) { const k = i / 7, w = 14 - k * 4.4; rr(g, x - w, bot - 5 - k * (bot - top), w * 2, 4.6, 1, i % 2 ? '#8F9BAE' : '#A9B4C5'); } line(g, [x - 15, bot - 12, x - 10.5, top - 10], 3, '#EE4B42'); line(g, [x + 15, bot - 12, x + 10.5, top - 10], 3, '#EE4B42'); }
+  const B = pill(); rr(g, B.x - 8, Y.quay + 5, B.w + 16, 28, 14, 'rgba(22,41,77,.92)'); g.fillStyle = '#fff'; g.font = '800 14px Nunito'; g.textAlign = 'left';
+  if (B.has) { for (let i = 0; i < B.L; i++) { const p = lifeAt(i); A.life(g, p.x, p.y, 7.6); } g.fillStyle = '#fff'; g.fillText(B.L ? B.L === 1 ? 'life' : 'lives' : 'no lives left', B.x + B.L * 23 + 4, Y.quay + 24); g.globalAlpha = .35; g.fillRect(B.x + B.a + 5, Y.quay + 11, 1.6, 16); g.globalAlpha = 1; }
+  const hx = B.x + B.a + (B.has ? 24 : 10), all = acts.size; poly(g, [hx - 8, Y.quay + 19, hx, Y.quay + 11.5, hx + 8, Y.quay + 19], '#FFC425'); rr(g, hx - 5.4, Y.quay + 18, 10.8, 8, 1, '#FFC425'); rr(g, hx - 1.8, Y.quay + 20.5, 3.6, 5.5, .5, '#16294D'); g.fillStyle = '#fff'; g.fillText(homeN + '/' + all, hx + 13, Y.quay + 24);
+  lv.q.forEach((q, i) => { const k = V.locked(st, i), c = catGo[i]; if (!k && !(c && c.up)) return; const sh = c && c.sh > 0 ? Math.sin(c.sh * 60) * 3 : 0, x = qx(i) + sh + (c && c.up ? c.x * (X1 - qx(i) + 60) : 0); g.save(); g.translate(x, Y.q - 8 - (c && c.up ? Math.abs(Math.sin(c.x * 20)) * 6 : 0)); if (c && c.up) g.scale(-1, 1); A.cat(g, T, k, i, c && c.up); g.restore(); });
+  const ls = [...acts.values()].filter(a => a.sp === 'quay').sort((a, b) => a.y - b.y); for (const a of ls) if (!a.busy) person(a, a.x, a.y, 1);
+  const pair = {}; for (const a of ls) if (a.p.l && a.rev > .5) (pair[a.p.l] ||= []).push(a);
+  for (const k in pair) { const [p, q] = pair[k].sort((a, b) => a.x - b.x); if (!q || st.bench.includes(p.p) || st.bench.includes(q.p)) continue; const x1 = p.x + 14, y1 = p.y - 10, x2 = q.x - 14, y2 = q.y - 10, mx = (x1 + x2) / 2, my = x2 - x1 > 90 ? Math.min(y1, y2) - 84 : Math.max(y1, y2) + 14; // pass over anyone in between
+    for (const [w2, c2] of [[6, '#fff'], [3, '#FF5C7A']]) { g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo(mx, my, x2, y2); g.lineWidth = w2; g.strokeStyle = c2; g.lineCap = 'round'; g.stroke(); } const hx = (x1 + x2) / 4 + mx / 2, hy = (y1 + y2) / 4 + my / 2, b = 6.5 + Math.sin(T * 4) * .6; heart(hx, hy, b + 2.4, '#fff'); heart(hx, hy, b, '#FF5C7A'); }
+  if (cam > .01) { g.globalAlpha = cam * .34; g.fillStyle = '#121640'; g.fillRect(X0, Y.quay + 4, X1 - X0, h); g.globalAlpha = 1; } for (const a of ls) if (a.busy) person(a, a.x, a.y, 1); g.restore();
+}
+function panels() {
+  const rest = lv.f.slice(st.f + (busy && F.f !== V.ferry(st) ? 0 : 1)), K0 = A.SKINS[D.skin] || A.SKINS[0], wd = rest.map(f => Math.max(60, f.route.length * 14 + 10)), sum = wd.reduce((a, b) => a + b + 5, 0) - 5 + 42;
+  g.textAlign = 'left'; if (rest.length) {
+    const z = Math.min(1, 392 / sum); g.save(); g.translate(200 - sum * z / 2, Y.strip); g.scale(z, z); g.fillStyle = '#fff'; g.font = '800 14px Nunito'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(20,25,60,.45)'; g.lineJoin = 'round'; g.strokeText('Next', 0, 28); g.fillText('Next', 0, 28); let x = 42;
+    rest.forEach((f, i) => { rr(g, x, 0, wd[i], 46, 11, 'rgba(255,255,255,.94)'); g.save(); g.translate(x + wd[i] / 2 - 9, 21); g.scale(.86, .86); A.miniPlane(g, f, K0); g.restore(); g.fillStyle = '#16294D'; g.font = "15px 'Paytone One'"; g.fillText(f.cap, x + wd[i] / 2 + 13, 22); f.route.forEach((c, k) => { const q = x + wd[i] / 2 + (k - (f.route.length - 1) / 2) * 14; el(g, q, 36, 6.3, 6.3, A.STOPS[c].c); A.glyph(g, c, q, 36, 4.7, A.STOPS[c].k); }); x += wd[i] + 5; }); g.restore();
+  }
+  const f = F.trip ? F.trip.f : V.ferry(st) || F.f; if (!f) return; const n = f.route.length, w = n * 74 + 14, x0 = 200 - w / 2, y = Y.route, car = f.t === 'C';
+  rr(g, x0, y + 3, w, 60, 17, 'rgba(20,25,60,.2)'); rr(g, x0, y, w, 60, 17, 'rgba(255,255,255,.95)');
+  f.route.forEach((c, i) => { const x = x0 + 44 + i * 74, on = F.trip && F.at === i, past = F.trip && i < F.at; if (i) { line(g, [x - 47, y + 25, x - 27, y + 25], 2.6, '#A9B4C8'); poly(g, [x - 30, y + 20, x - 23, y + 25, x - 30, y + 30], '#A9B4C8'); } g.globalAlpha = past ? .4 : 1; const s = on ? 1.2 + Math.sin(T * 9) * .06 : 1; A.disc(g, c, x, y + 25, 14.5 * s); g.fillStyle = '#1B2340'; g.font = '800 13px Nunito'; g.textAlign = 'center'; g.fillText(A.STOPS[c].name, x, y + 54); g.globalAlpha = 1; });
+  g.font = '800 13px Nunito'; const s = car ? 'First in, first out' : 'Last in, first out', tw2 = g.measureText(s).width + 22; rr(g, 200 - tw2 / 2, y - 14, tw2, 21, 10.5, car ? '#FF9F2E' : '#16294D'); g.fillStyle = car ? '#3A2300' : '#fff'; g.fillText(s, 200, y + 1);
+}
+function attract(raw) { // title screen: the plane never lands and someone is always jumping
+  scr += raw * (RM ? 0 : 62); for (const p of isles) if (p.x - scr < X0 - 160) p.x += isles.length * 250; while (isles.length * 250 < X1 - X0 + 500) isles.push({ c: isles.length % 5, x: Math.max(...isles.map(p => p.x)) + 250, n: 0 });
+  for (const [k, a] of acts) if (a.sp === 'world' && a.x - scr < X0 - 60) acts.delete(k); if (RM || (nextJump -= raw) > 0) return; nextJump = rnd(.5, 1.1); const P = planePos(), dx = P.x - 136 * P.s, isle = isles.find(i => i.x - scr > dx + 40 && i.x - scr < dx + 190); if (!isle) return;
+  const a = { p: { c: isle.c, id: jid, w: 1 }, sp: 'world', x: dx + scr, y: P.y - 34, z: 0, sc: .9, rev: 1, mood: 'happy', ch: 0 }, my = gen; acts.set(jid++, a); wait(.1).then(() => tw(a, { ch: 1 }, .3, 'back')); tw(a, { x: isle.x + rnd(-52, 52), y: Y.isl + rnd(-4, 4), sc: .74 }, 1.7, 'drop').then(() => { if (my !== gen) return; tw(a, { ch: 0 }, .25, 'in'); burst(a.x - scr, a.y - 24, A.STOPS[a.p.c].c, 6); });
+}
+function frame(now) {
+  requestAnimationFrame(frame); const raw = Math.min(.05, (now - (frame.p || now)) / 1000); frame.p = now; T += raw; const dt = raw * (busy ? spd * (D.fast ? 1.8 : 1) : 1); stepTw(dt);
+  if (cx.v !== undefined && mode === 'play') cam = cx.v; if (F.pos) scr = F.pos.v; if (mode === 'title') attract(raw);
+  for (const a of acts.values()) { if (a.hop && a.sp === 'world' && !a.ch) a.z = Math.abs(Math.sin(T * 9 + a.p.id)) * 9; if (a.sh > 0) a.sh -= dt; if (a.note > 0) a.note -= dt; } for (const c of catGo) if (c && c.sh > 0) c.sh -= dt;
+  if (!RM && F.f && F.alt > .3 && Math.random() < raw * 16) trail();
+  const t = A.THEMES[theme], sl = mode === 'play' ? cam * Y.slide : 0, fade = Math.min(1, cam * 1.6); g.setTransform(K * dpr, 0, 0, K * dpr, -X0 * K * dpr, 0); sky(t);
+  if (cam > .01) {
+    g.globalAlpha = fade; sea(t); for (const p of [...isles].sort((a, b) => a.x - b.x)) { const x = p.x - scr; if (x < X0 - 130 || x > X1 + 130) continue; g.save(); g.translate(x, Y.isl); g.scale(.9, .9); A.island(g, A.STOPS[p.c].id, t, T); g.restore(); }
+    g.globalAlpha = fade * .55; for (const c of puffs) cloud(X0 - 90 + mod(c.x - scr * .62, Math.max(X1 - X0 + 180, 1320)), (mode === 'title' ? VH * .2 : Y.route + 76) + c.y, c.s, t.cloud); g.globalAlpha = 1;
+  }
+  if (mode === 'play') airport(t, sl); drawPlane(t, sl); g.globalAlpha = fade; for (const a of acts.values()) if (a.sp === 'world') person(a, a.x - scr, a.y, 1); g.globalAlpha = 1; if (mode === 'play') gate(t, sl);
+  if (theme === 1 && !RM) { g.strokeStyle = 'rgba(230,242,248,.4)'; g.lineWidth = 1.3; g.beginPath(); for (let i = 0; i < 80; i++) { const x = X0 + mod(i * 97.3 - T * 90 - scr * .5, X1 - X0 + 40), y = mod(i * 61.7 + T * (620 + i % 5 * 60), VH + 40) - 20; g.moveTo(x, y); g.lineTo(x - 2.6 - cam * 5, y + 15); } g.stroke(); }
+  drawParts(dt); if (mode === 'play') panels();
+  if (hint && !busy && mode === 'play' && !hint.h && !say.length) { const p = hint.b !== undefined ? st.bench[hint.b] : V.front(st, hint.q), a = p && acts.get(p.id); if (a) A.hand(g, a.x + 9, a.y - 4, T); }
+  if (toast) { toast.t -= raw; const k = Math.min(1, toast.t * 4); g.globalAlpha = Math.max(0, k); g.font = "16px 'Paytone One'"; const w = g.measureText(toast.s).width + 34, z = Math.min(1, 390 / w); g.save(); g.translate(200, busy && cam > .4 ? Y.quay + Y.slide - 24 : Y.sea - 128); g.scale(z, z); rr(g, -w / 2, -18, w, 36, 18, '#16294D'); g.fillStyle = '#FFE08A'; g.textAlign = 'center'; g.fillText(toast.s, 0, 5.6); g.restore(); g.globalAlpha = 1; if (toast.t <= 0) toast = null; }
+  if (say.length) { const x = $('sayG').getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 150, 150); x.translate(74, 144); x.scale(-2.2, 2.2); A.gull(x, T, 1); }
+}
+
+/* ---------- Start ---------- */
+addEventListener('resize', resize); const hot = null;
+function boot(d) { if (d && d.D) D = { ...D, ...d.D }; title(); requestAnimationFrame(frame); document.fonts && document.fonts.ready.then(() => { cache = {}; }); }
+if (hot && hot.snapshot) hot.snapshot(() => ({ D })); if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+/* Android back button: close what's open, then leave the level, then the app. Returns false when there is nothing left to close. */
+const back = () => { const d = [...document.querySelectorAll('dialog[open]')].pop(); if (d) { if (d.id === 'end') { shut(); title(); } else d.close(); return true; } if (mode === 'play') { title(); return true; } return false; };
+window.__game = { back, get st() { return st; }, get busy() { return busy; }, get mode() { return mode; }, get lv() { return lv; }, get acts() { return acts; }, get hinted() { return hinted; }, act, begin, undo, V, seatXY(i) { const P = planePos(), a = acts.get(st.deck[i].id); return [(P.x + a.x * P.s - X0) * K, (P.y - 60 * P.s) * K]; } };
+}

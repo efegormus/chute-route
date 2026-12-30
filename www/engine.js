@@ -1,0 +1,220 @@
+/* Rules engine and solver. Knows nothing about the screen: the game and the level builder (Node) share this file.
+
+   Passenger : { id, c: stop, w: seats (1|2), u: under an umbrella, l: hand-in-hand id, d: must be home within d flights }
+   Plane     : { cap, route: [stop...], t: 'N' one door | 'C' cargo plane, boards at the nose and drops at the tail }
+   Level     : { q: [[passenger...]...], f: [plane...], cat: [queue locked for n flights...] }
+
+   One rule: whoever is closest to the exit jumps first.
+   N: the last one in is closest. C: the first one in is closest. */
+(function (root) {
+  'use strict';
+
+  function start(level) {
+    return { lv: level, heads: level.q.map(() => 0), bench: [], deck: [], f: 0, home: 0, waste: 0, over: null };
+  }
+  const copy = s => ({ ...s, heads: s.heads.slice(), bench: s.bench.slice(), deck: s.deck.slice() });
+
+  const ferry = s => s.lv.f[s.f];
+  const weight = a => { let n = 0; for (const p of a) n += p.w; return n; };
+  const free = s => (ferry(s) ? ferry(s).cap - weight(s.deck) : 0);
+  const locked = (s, i) => (s.lv.cat && s.lv.cat[i] ? Math.max(0, s.lv.cat[i] - s.f) : 0);
+  const front = (s, i) => s.lv.q[i][s.heads[i]];
+
+  const waiting = s => { const a = s.bench.slice(); s.lv.q.forEach((q, i) => { for (let k = s.heads[i]; k < q.length; k++) a.push(q[k]); }); return a; };
+  function onPier(s) {
+    let n = weight(s.bench);
+    s.lv.q.forEach((q, i) => { for (let k = s.heads[i]; k < q.length; k++) n += q[k].w; });
+    return n;
+  }
+  /* Lives = every seat left minus everyone still waiting. Below zero, someone is certain to be left behind. */
+  function spare(s) {
+    let seats = free(s);
+    for (let k = s.f + 1; k < s.lv.f.length; k++) seats += s.lv.f[k].cap;
+    return seats - onPier(s);
+  }
+
+  /* Flies the route: who jumps at each stop, who is stuck inside */
+  function sail(deck, f) {
+    const d = deck.slice(), stops = [];
+    for (const c of f.route) {
+      const off = [];
+      while (d.length && (f.t === 'C' ? d[0] : d[d.length - 1]).c === c) off.push(f.t === 'C' ? d.shift() : d.pop());
+      stops.push({ c, off });
+    }
+    return { stops, back: d };
+  }
+
+  /* The passenger at the front of queue i, with their hand-in-hand partner if any */
+  function group(s, i) {
+    if (locked(s, i)) return { why: 'cat' };
+    const p = front(s, i);
+    if (!p) return { why: 'empty' };
+    const from = [i], who = [p];
+    if (p.l) {
+      const j = s.lv.q.findIndex((q, k) => k !== i && q.some(x => x.l === p.l));
+      const m = j >= 0 ? front(s, j) : null;
+      if (!m || m.l !== p.l || locked(s, j)) return { why: 'pair', other: j };
+      from.push(j); who.push(m);
+    }
+    if (weight(who) > free(s)) return { why: 'seat' };
+    return { who, from };
+  }
+
+  /* Moves: {q:i} from a queue, {b:i} from the lounge, {h:1} take off now */
+  function can(s, m) {
+    if (s.over || !ferry(s)) return { why: 'over' };
+    if (m.h) return { ok: 1 };
+    if (m.b !== undefined) {
+      const p = s.bench[m.b];
+      return !p ? { why: 'empty' } : p.w > free(s) ? { why: 'seat' } : { who: [p], from: ['b'] };
+    }
+    return group(s, m.q);
+  }
+
+  function play(s0, m) {
+    const g = can(s0, m);
+    if (g.why) return { s: s0, why: g.why, other: g.other };
+    const s = copy(s0), ev = {};
+    if (!m.h) {
+      ev.board = g.who; ev.from = g.from;
+      if (m.b !== undefined) s.bench.splice(m.b, 1); else for (const i of g.from) s.heads[i]++;
+      s.deck.push(...g.who);
+    }
+    if (m.h || free(s) === 0 || onPier(s) === 0) depart(s, ev);
+    return { s, ev };
+  }
+
+  function depart(s, ev) {
+    const f = ferry(s), left = onPier(s), r = sail(s.deck, f);
+    ev.trip = { f, n: s.f, deck: s.deck.slice(), ...r };
+    const back = weight(r.back);
+    s.home += s.deck.length - r.back.length;
+    s.waste += back + (left || back ? free(s) : 0);
+    s.bench.push(...r.back);
+    s.deck = [];
+    s.f++;
+    if (waiting(s).some(p => p.d && s.f >= p.d)) { s.over = 'lose'; s.late = 1; }
+    else if (onPier(s) === 0) s.over = 'win';
+    else if (s.f >= s.lv.f.length || spare(s) < 0) s.over = 'lose';
+  }
+
+  function moves(s) {
+    const out = [], seen = {};
+    if (s.over) return out;
+    s.lv.q.forEach((q, i) => { if (!group(s, i).why) out.push({ q: i }); });
+    s.bench.forEach((p, i) => {
+      const k = p.c + '/' + p.w + '/' + (p.d || 0);
+      if (!seen[k] && p.w <= free(s)) { seen[k] = 1; out.push({ b: i }); }
+    });
+    return out;
+  }
+
+  const tag = p => p.c + (p.w > 1 ? 'x' : '') + (p.d ? 't' + p.d : '');
+  const key = s => s.f + '|' + s.heads.join() + '|' + s.deck.map(tag).join('.') + '|' + s.bench.map(tag).sort().join('.');
+
+  /* Finds the least wasteful win by raising the waste budget from 0. Returns moves | null (no win) | undefined (gave up) */
+  function solve(s0, opt) {
+    const o = opt || {}, max = Math.min(o.budget ?? 99, Math.max(0, spare(s0)));
+    let nodes = 0;
+    const limit = o.nodes || 150000;
+    for (let budget = 0; budget <= max; budget++) {
+      const dead = new Set(), path = [], cap = s0.waste + budget;
+      const go = s => {
+        if (s.over) return s.over === 'win' && s.waste <= cap;
+        if (++nodes > limit) return false;
+        const stuck = ferry(s) ? weight(sail(s.deck, ferry(s)).back) : 0;
+        if (s.waste + stuck > cap) return false;
+        const k = key(s);
+        if (dead.has(k)) return false;
+        const list = moves(s);
+        if (s.waste + stuck + free(s) <= cap) list.push({ h: 1 });
+        for (const m of list) {
+          path.push(m);
+          if (go(play(s, m).s)) return true;
+          path.pop();
+        }
+        dead.add(k);
+        return false;
+      };
+      if (go(s0)) return path;
+      if (nodes > limit) return undefined;
+    }
+    return null;
+  }
+
+  /* A simulated casual player. Avoids moves that trap someone; with probability `skill` also boards the
+     farthest traveler first. Its win rate is how level difficulty is measured. */
+  function bot(level, rnd, skill) {
+    let s = start(level), n = 0;
+    while (!s.over && n++ < 300) {
+      const list = moves(s), f = ferry(s);
+      if (!list.length) { s = play(s, { h: 1 }).s; continue; }
+      const now = weight(sail(s.deck, f).back);
+      const far = p => { const i = f.route.indexOf(p.c); return f.t === 'C' ? f.route.length - i : i; };
+      const scored = list.map(m => {
+        const who = can(s, m).who;
+        return { m, hurt: weight(sail(s.deck.concat(who), f).back) - now, far: Math.min(...who.map(far)) };
+      });
+      let pick = scored.filter(x => x.hurt <= 0);
+      if (!pick.length) pick = scored;
+      else if (rnd() < skill) { const top = Math.max(...pick.map(x => x.far)); pick = pick.filter(x => x.far === top); }
+      s = play(s, pick[Math.floor(rnd() * pick.length)].m).s;
+    }
+    return s;
+  }
+  function rate(level, rnd, n, skill) {
+    let win = 0, clean = 0;
+    for (let i = 0; i < n; i++) { const s = bot(level, rnd, skill ?? 0.8); if (s.over === 'win') { win++; if (!s.waste) clean++; } }
+    return { win: win / n, clean: clean / n };
+  }
+
+  function rng(a) {
+    return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
+
+  /* Level generator: builds perfect flights first, then deals that boarding order into the queues.
+     Every level therefore has at least one solution where nobody flies back. */
+  function make(p, rnd) {
+    const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+    const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = int(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const all = shuffle([0, 1, 2, 3, 4]).slice(0, p.colors), f = [], seq = [];
+    let id = 1;
+    for (let k = 0; k < p.trips; k++) {
+      const n = Math.min(p.colors, int(p.route[0], p.route[1])), route = shuffle(all.slice()).slice(0, n);
+      const cap = int(p.cap[0], p.cap[1]), t = p.car && (k === p.trips - 1 ? p.car > 1 : rnd() < 0.45) ? 'C' : 'N';
+      f.push({ cap, route, t });
+      let seats = k === p.trips - 1 ? cap - (p.spare || 0) : cap;
+      const load = [];
+      for (let g = 0; seats > 0; g++) {
+        const w = p.bags && seats > 1 && rnd() < p.bags ? 2 : 1;
+        load.push({ c: g < n && g < cap - 1 ? route[g] : route[int(0, n - 1)], w, k }); seats -= w;
+      }
+      load.sort((a, b) => (route.indexOf(b.c) - route.indexOf(a.c)) * (t === 'C' ? -1 : 1));
+      seq.push(...load);
+    }
+    const q = Array.from({ length: p.queues }, () => []), cat = q.map(() => 0);
+    for (let i = 0; i < (p.cats || 0); i++) cat[p.queues - 1 - i] = int(1, Math.min(2, p.trips - 1));
+    let pairs = p.pairs || 0, prev = null;
+    for (const x of seq) {
+      const o = x.o = { id: id++, c: x.c, w: x.w };
+      const ok = q.map((a, i) => i).filter(i => cat[i] <= x.k && q[i].length < (p.max || 7));
+      if (!ok.length) return null;
+      ok.sort((a, b) => q[a].length - q[b].length);
+      const at = ok[Math.floor(Math.pow(rnd(), 1.5) * ok.length)];
+      if (pairs && prev && prev.k === x.k && prev.at !== at && !prev.o.l && prev.o.w + o.w < 4 && rnd() < 0.3) { prev.o.l = o.l = 'e' + pairs; pairs--; delete prev.o.u; }
+      if (p.umb && q[at].length && rnd() < p.umb && !o.l) o.u = 1;
+      q[at].push(o); prev = { o, at, k: x.k };
+    }
+    if (p.clock) { // tight connections: give a few travelers a flight limit the perfect plan still meets
+      const late = seq.map((x, i) => ({ x, o: x.o })).filter(z => z.x.k < p.trips - 1 && !z.o.u && !z.o.l); shuffle(late);
+      if (late.length < p.clock) return null; for (const z of late.slice(0, p.clock)) z.o.d = z.x.k + 1;
+    }
+    if (pairs || q.some(a => !a.length)) return null;
+    if (p.umb && !q.some(a => a.some(x => x.u))) return null;
+    if (p.bags && !q.some(a => a.some(x => x.w > 1))) return null;
+    if (p.car && !f.some(x => x.t === 'C')) return null;
+    return { q, f, cat };
+  }
+
+  root.Engine = { start, play, can, moves, solve, sail, spare, free, weight, onPier, waiting, locked, front, ferry, rate, bot, rng, make };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

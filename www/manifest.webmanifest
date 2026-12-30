@@ -1,0 +1,2 @@
+{ "name": "Chute Route", "short_name": "Chute Route", "description": "Last in, first out. Board the plane in the right order and parachute everyone home.", "start_url": "./", "display": "standalone", "orientation": "portrait", "background_color": "#2191be", "theme_color": "#16294d", "categories": ["games", "puzzle"],
+  "icons": [ { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" } ] }
