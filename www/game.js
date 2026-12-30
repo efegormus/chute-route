@@ -146,7 +146,7 @@ function begin(n, daily, cur) {
   gen++; tws = []; mode = 'play'; no = n; day = daily || null; lv = daily ? dailyLevel(daily) : levelAt(n); st = V.start(lv); hist = []; path = []; hinted = !!(cur && cur.h); hint = null; busy = false; spd = 1; parts = []; isles = []; catGo = []; toast = null;
   world(n, daily); cam = 0; cx.v = 0; acts = new Map();
   for (const q of lv.q) for (const p of q) acts.set(p.id, { p, x: 0, y: 0, z: 0, sc: 1, rev: p.u ? 0 : 1, sp: 'gone', walk: 0, mood: '', sh: 0 });
-  if (replay) for (const m of replay) { const r = V.play(st, m); if (r.why || r.s.over) break; hist.push(st); path.push(m); st = r.s; }
+  if (replay) for (const m of replay) { const r = V.play(st, m); if (r.why || r.s.over) break; hist.push(st); path.push(m); st = streakUp(r); }
   $('title').hidden = true; $('hud').hidden = $('tools').hidden = false; $('hName').innerHTML = daily ? 'Daily flight' : 'Level ' + (n + 1) + (n % 10 === 9 ? '<small>Very hard</small>' : (n < N ? HARD.includes(n) : n % 10 === 4 || n % 10 === 8) ? '<small>Hard</small>' : '');
   Object.assign(F, { f: V.ferry(st), x: X0 - 420, dy: 0, door: 0, alt: 0, spin: .15, tilt: 0, full: V.weight(st.deck), trip: null, pos: null, at: -1 }); shown = V.spare(st); homeN = st.home; undone = !!(cur && cur.x);
   layout(); place(0); tw(F, { x: 0 }, RM ? 0 : .7, 'out'); if (!replay || !replay.length) for (const a of acts.values()) if (a.sp === 'quay') { a.sc = 0; const d = .1 + (a.y - Y.q) / 900 + (a.x / 2600); wait(d).then(() => tw(a, { sc: 1 }, .32, 'back')); }
@@ -197,8 +197,8 @@ function act(m) {
     else { shake(m.b !== undefined ? st.bench[m.b] : V.front(st, m.q)); tell('Not enough seats. You can take off now.'); }
     return;
   }
-  hist.push(st); path.push(m); const old = st; st = r.s;
-  if (r.ev.trip) { const c = r.ev.trip; st.row = !c.back.length && (V.weight(c.deck) === c.f.cap || st.over === 'win') ? (old.row || 0) + 1 : 0; } hint = null; buzz(8);
+  hist.push(st); path.push(m); const old = st; st = streakUp(r); hint = null; buzz(8);
+  if (st.over === 'win') award(); // before the last flight is shown, so closing the game mid-air cannot lose the win
   const ev = r.ev;
   if (ev.board) {
     const f = V.ferry(old), deck = old.deck.concat(ev.board), xs = A.deckX(f, deck); F.full = V.weight(deck);
@@ -208,6 +208,8 @@ function act(m) {
   if (ev.trip) trip(ev, old); else { place(.22); if (no === 0 && !day) guide(); }
   store(); buttons();
 }
+/* Perfect flights in a row, carried on the state so undo and resume keep it right */
+function streakUp(r) { const c = r.ev.trip, s = r.s; if (c) { s.row = !c.back.length && (V.weight(c.deck) === c.f.cap || s.over === 'win') ? (s.row || 0) + 1 : 0; best('row', s.row); } return s; }
 async function board(a, x, f, delay, n) {
   const my = gen; a.busy = 1; a.mood = ''; if (delay) await wait(delay); if (my !== gen) return;
   a.seen = 1; if (a.rev < 1) tw(a, { rev: 1 }, .2, 'out'); a.walk = 1; Sound.play('board', n);
@@ -238,7 +240,7 @@ async function trip(ev, old) {
     if (stuck.length) { for (const p of stuck) { const a = acts.get(p.id); a.sh = .5; a.note = 1; } Sound.play('stuck'); await wait(.45); if (!ok()) return; }
     F.door = 1;
   }
-  F.at = 9; const last = st.over === 'win', n = st.row || 0; best('row', n); if (n && f.t === 'C') bump('cargo');
+  F.at = 9; const last = st.over === 'win', n = st.row || 0;
   await wait(last ? .75 : combo ? .45 : .05); if (!ok()) return;
   if (!t.back.length && (n || last)) { tell(last ? 'Everyone made it!' : n > 1 ? n + ' perfect flights in a row!' : 'Perfect flight!', 1.3); Sound.play('combo', n); for (let i = 0; i < Math.min(3, n); i++) wait(i * .12).then(() => ok() && confetti()); for (const a of acts.values()) if (a.sp === 'world') a.hop = 1; }
   if (t.back.length) { // land and let the stuck ones off at the lounge
@@ -252,7 +254,7 @@ async function trip(ev, old) {
     for (const a of acts.values()) if (a.sp === 'world') a.sp = 'gone'; isles = [];
     if (V.ferry(st) && !st.over) {
       Object.assign(F, { f: V.ferry(st), x: X0 - 420, full: 0, door: 0, alt: 0, spin: .15, tilt: 0 });
-      cats.forEach((c, i) => { if (c && !V.locked(st, i)) { catGo[i] = { x: 0, up: 1 }; bump('cats'); Sound.play('meow'); wait(.35).then(() => ok() && tw(catGo[i], { x: 1 }, .8, 'in')).then(() => ok() && (catGo[i] = null)); } });
+      cats.forEach((c, i) => { if (c && !V.locked(st, i)) { catGo[i] = { x: 0, up: 1 }; Sound.play('meow'); wait(.35).then(() => ok() && tw(catGo[i], { x: 1 }, .8, 'in')).then(() => ok() && (catGo[i] = null)); } });
       wait(.15).then(() => ok() && place(.3)); await tw(F, { x: 0 }, .55, 'out'); if (!ok()) return;
     }
   }
@@ -271,14 +273,14 @@ async function jump(a, isle, n) {
 function loseLives(n) { const s = Math.max(0, shown); for (let i = 0; i < n; i++) { const p = lifeAt(s - 1 - i); parts.push({ k: 'life', x: p.x, y: p.y, vx: -30 + Math.random() * 60, vy: -210, g: 560, t: 0, d: 1, r: 0 }); } Sound.play('lose1'); }
 /* Rewinds k moves. Cuts a flight short if one is playing. */
 function rewind(k) {
-  if (mode !== 'play' || !hist.length || k < 1) return; const o = st, cut = !!(busy || F.trip); gen++;
+  if (mode !== 'play' || !hist.length || k < 1 || st.over === 'win') return; const o = st, cut = !!(busy || F.trip); gen++;
   while (k-- && hist.length) { st = hist.pop(); path.pop(); }
   const old = tws; tws = []; for (const t of old) t.res(); hint = null; say = []; $('say').hidden = true; toast = null; catGo = []; isles = []; busy = false; spd = 1; cam = 0; cx.v = 0;
   for (const a of acts.values()) Object.assign(a, { busy: 0, sc: 1, sq: 0, walk: 0, z: 0, hop: 0, sh: 0, note: 0, ch: 0 });
   Object.assign(F, { f: V.ferry(st), full: V.weight(st.deck), door: 0, dy: 0, x: 0, trip: null, pos: null, at: -1, alt: 0, spin: .15, tilt: 0 }); shown = V.spare(st); homeN = st.home; undone = true; Sound.play('undo');
   if (cut || o.f !== st.f) { F.x = -30; tw(F, { x: 0 }, .3, 'out'); } place(.2); store(); buttons(); if (no === 0 && !day) guide();
 }
-const undo = () => { if (!(busy && st.over === 'win')) rewind(1); };
+const undo = () => rewind(1); // a win is final, rewind refuses it
 /* Tap someone on board: they and everyone who boarded after them go back where they came from */
 function unboard(p) {
   if (busy || !st.deck.includes(p)) return; let k = 0, i = hist.length, n = st.deck.length; while (i > 0 && hist[i - 1].f === st.f) { k++; i--; if (!hist[i].deck.includes(p)) break; }
@@ -292,15 +294,20 @@ function askHint() {
   if (r === null) { const k = rescue(); return tell('No way to win from here. Undo ' + k + (k > 1 ? ' moves.' : ' move.'), 3.5); } if (!r) return tell('This one’s a knot! Undo a few moves.', 3);
   hinted = true; hint = r[0]; store(); buttons(); if (hint.h) tell('Take off now.');
 }
-let stamps = [], gain = null, lastPath = [];
+let stamps = [], gain = null, lastPath = [], won = 0;
+const lossKey = () => day || no;
+/* Settles a win: stars, stamps, missions. Cats and cargo flights are counted from the final path, so undoing and repeating a flight cannot count twice */
+function award() {
+  const sp = V.spare(V.start(lv)), all = lv.q.flat(); let n = st.waste === 0 ? 3 : st.waste <= Math.ceil(sp / 2) ? 2 : 1; if (hinted) n = Math.min(2, n); won = n; lastPath = path.slice();
+  gain = { stars: Math.max(0, n - ((day ? D.daily[day] : D.stars[no]) || 0)), t0: total(), done: [] }; bump('home', all.length); bump('clock', all.filter(p => p.d).length); if (!undone && !day && no > 4) bump('clean');
+  bump('cats', lv.cat.filter(k => k && k < st.f).length); let s = V.start(lv); for (const m of path) { const r = V.play(s, m), t = r.ev.trip; s = r.s; if (t && t.f.t === 'C' && !t.back.length && (V.weight(t.deck) === t.f.cap || s.over === 'win')) bump('cargo'); }
+  if (day) { D.daily[day] = Math.max(D.daily[day] || 0, n); best('streak', streak()); } else { D.stars[no] = Math.max(D.stars[no] || 0, n); D.open = Math.max(D.open, no + 2); } delete losses[lossKey()];
+  stamps = []; for (const p of all) { const c = A.STOPS[p.c].id, t0 = tier(c); D.city[c] = (D.city[c] || 0) + 1; if (tier(c) > t0) stamps.push(c); }
+  for (const m of MISSIONS) if (!D.done[m.id] && m.val() >= m.goal) { D.done[m.id] = 1; gain.done.push(m); }
+}
 function finish() {
-  const win = st.over === 'win', my = gen; let n = 0; lastPath = path.slice(); keep(null);
-  if (win) {
-    const sp = V.spare(V.start(lv)); n = st.waste === 0 ? 3 : st.waste <= Math.ceil(sp / 2) ? 2 : 1; if (hinted) n = Math.min(2, n);
-    gain = { stars: Math.max(0, n - ((day ? D.daily[day] : D.stars[no]) || 0)), t0: total(), done: [] }; bump('home', lv.q.flat().length); bump('clock', lv.q.flat().filter(p => p.d).length); if (!undone && !day && no > 4) bump('clean');
-    if (day) { D.daily[day] = Math.max(D.daily[day] || 0, n); best('streak', streak()); } else { D.stars[no] = Math.max(D.stars[no] || 0, n); D.open = Math.max(D.open, no + 2); } delete losses[no]; stamps = []; for (const p of lv.q.flat()) { const c = A.STOPS[p.c].id, t0 = tier(c); D.city[c] = (D.city[c] || 0) + 1; if (tier(c) > t0) stamps.push(c); } for (const m of MISSIONS) if (!D.done[m.id] && m.val() >= m.goal) { D.done[m.id] = 1; gain.done.push(m); } Sound.play('win'); for (let i = 0; i < 5; i++) setTimeout(() => my === gen && confetti(), i * 220);
-  } else { losses[no] = (losses[no] || 0) + 1; Sound.play('lose'); }
-  save(); setTimeout(() => my === gen && endCard(win, n), win ? 950 : 500);
+  const win = st.over === 'win', my = gen; if (win) { Sound.play('win'); for (let i = 0; i < 5; i++) setTimeout(() => my === gen && confetti(), i * 220); } else { losses[lossKey()] = (losses[lossKey()] || 0) + 1; Sound.play('lose'); }
+  setTimeout(() => my === gen && endCard(win, win ? won : 0), win ? 950 : 500);
 }
 function streak() { let n = 0; const d = new Date(); if (!D.daily[dayKey(d)]) d.setDate(d.getDate() - 1); while (D.daily[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); } return n; }
 function endCard(win, n) {
