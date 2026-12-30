@@ -4,9 +4,11 @@ A one-tap puzzle about boarding a plane in the right order. **The last one in is
 
 ![Chute Route](docs/store/play-feature-1024x500.png)
 
-| Board | Jump | Collect |
+| Playing level 9 | Cargo planes flip the rule | Passport stamps |
 |---|---|---|
-| ![Boarding](docs/store/ios/1-board.png) | ![Jumping](docs/store/ios/2-jump.png) | ![Passport](docs/store/ios/4-passport.png) |
+| ![Boarding travelers and dropping them over Paris, Cairo and New York](docs/play.gif) | ![A cargo plane at night](docs/store/ios/3-cargo.png) | ![Passport](docs/store/ios/4-passport.png) |
+
+**[Play it in your browser](https://efegormus.github.io/chute-route/)**
 
 ## Play and run
 
