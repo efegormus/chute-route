@@ -7,25 +7,31 @@ Sırayla git. Her aşama bir öncekine dayanır ve tek başına da işe yarar.
 1. [Git](https://git-scm.com) ve [Node.js 22 veya üstünü](https://nodejs.org) kur, GitHub hesabı aç.
 2. `www/privacy.html` içindeki `YOUR-EMAIL-HERE` yerine iletişim e-postanı yaz. Depo herkese açık olacağı için kişisel adresin yerine bu iş için ayrı bir adres kullan.
 3. github.com'da **New repository** de. Ad: `chute-route`, **Public**, README ekleme.
-4. Proje klasöründe terminal aç, KULLANICI yerine kendi adını yazıp sırayla çalıştır:
+4. Proje klasöründe terminal aç, efegormus yerine kendi adını yazıp sırayla çalıştır:
 
    ```
    git init -b main
    git add .
    git commit -m "Chute Route 1.0.0"
-   git remote add origin https://github.com/KULLANICI/chute-route.git
+   git remote add origin https://github.com/efegormus/chute-route.git
    git push -u origin main
    ```
 
 5. **Settings > Pages > Source: GitHub Actions** seç. Sonra **Actions > Web > Run workflow** de.
-6. Oyun `https://KULLANICI.github.io/chute-route/` adresinde açılır. Gizlilik politikan da `.../privacy.html` olur. İki adresi de mağazalar isteyecek.
+6. Oyun `https://efegormus.github.io/chute-route/` adresinde açılır. Gizlilik politikan da `.../privacy.html` olur. İki adresi de mağazalar isteyecek.
 7. Depo ana sayfasında **About** çarkına bas: oyun linkini ve `game`, `puzzle`, `javascript`, `canvas`, `capacitor` etiketlerini ekle.
 
 **Lisans:** Lisans dosyası eklemezsen kod görünür ama başkası kullanamaz. Mağazaya çıkacak bir oyun için doğru tercih budur.
 
 ## 2. Gerçek oyuncu testi (1-2 hafta)
 
-Web linkini en az 10 kişiye, mümkünse birkaçı yabancı, gönder. Açıklama yapma, izle. Şunları yaz: ilk nerede takıldı, hangi bölümde bıraktı, ertesi gün döndü mü? Bulduğun her sorunu GitHub'da **Issues** altına aç, düzelten commit'e `Fixes #3` gibi yaz. Bu geçmiş, iş başvurusunda en çok işine yarayacak şeydir.
+1. En az 10 kişiye, mümkünse birkaçı yabancı, web linkini **sonuna `#playtest` ekleyerek** gönder: `https://efegormus.github.io/chute-route/#playtest`
+2. Açıklama yapma. En az iki gün oynasınlar.
+3. Sonunda oyunda **Settings > Copy play report** düğmesine basıp çıkan metni sana göndersinler. Metinde ad ya da kişisel bilgi yoktur, sadece hangi bölümün kaç kez oynandığı yazar.
+4. Gelen metinleri alt alta `reports.txt` dosyasına yapıştır ve çalıştır: `node tools/playtest.mjs reports.txt`
+5. Tablo şunları gösterir: hangi bölümde bıraktılar, kaç kez kaybettiler, ertesi gün döndüler mi? `reports.txt` dosyasını depoya koyma.
+
+Bulduğun her sorunu GitHub'da **Issues** altına aç, düzelten commit'e `Fixes #3` gibi yaz. Bu geçmiş, iş başvurusunda en çok işine yarayacak şeydir.
 
 ## 3. Android
 

@@ -14,6 +14,7 @@ A one-tap puzzle about boarding a plane in the right order. **The last one in is
 npm start        # play at http://localhost:3000
 npm test         # rules, plus proof that all 40 levels can be won perfectly
 npm run test:ui  # plays the real game in a browser (needs: pip install playwright)
+node tools/playtest.mjs reports.txt  # shows where real players get stuck
 npm run android  # creates the Android project
 npm run ios      # creates the iPhone project
 ```

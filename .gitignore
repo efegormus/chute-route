@@ -9,3 +9,4 @@ __pycache__/
 *.p8
 *.mobileprovision
 .env
+reports.txt

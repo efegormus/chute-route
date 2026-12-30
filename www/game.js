@@ -10,13 +10,14 @@ const STAR = '<svg viewBox="0 0 24 24"><path d="m12 2.4 2.9 6.2 6.8.8-5 4.7 1.3 
 
 /* ---------- Save ---------- */
 const KEY = 'chute-route-1';
-const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, all: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, city: {}, stat: {}, done: {}, hap: true });
+const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, all: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, log: {}, days: [], pt: false, city: {}, stat: {}, done: {}, hap: true });
 /* A damaged save must never stop the game: keep every value of the right kind, replace the rest */
 const LV = 1, TOP = 2000; // LV: level file version; when it changes, half-played levels are dropped
 function tidy(o) {
   const F = FRESH(), d = { ...F, ...(o && typeof o === 'object' && !Array.isArray(o) ? o : {}) }, int = (v, lo, hi, or) => { v = Math.floor(+v); return v >= lo ? Math.min(v, hi) : or; };
   for (const k in F) if (typeof F[k] === 'boolean' && typeof d[k] !== 'boolean') d[k] = F[k];
   for (const [k, hi] of [['stars', 3], ['daily', 3], ['seen', 1e9], ['city', 1e9], ['stat', 1e9], ['done', 1]]) { const m = {}; if (d[k] && typeof d[k] === 'object') for (const i in d[k]) { const v = int(d[k][i], 1, hi, 0); if (v) m[i] = v; } d[k] = m; }
+  if (!d.log || typeof d.log !== 'object' || Array.isArray(d.log)) d.log = {}; d.days = Array.isArray(d.days) ? d.days.filter(x => typeof x === 'string').slice(-60) : [];
   d.open = int(d.open, 1, TOP, 1); d.skin = int(d.skin, 0, A.SKINS.length - 1, 0);
   const half = c => c && typeof c === 'object' && c.v === LV && Number.isInteger(c.n) && c.n >= 0 && c.n < TOP && Array.isArray(c.path) ? c : null; d.cur = half(d.cur); if (d.cur && d.cur.day) d.cur = null; d.curD = half(d.curD);
   return d;
@@ -146,15 +147,24 @@ function mood() {
   for (const p of st.deck) { const a = acts.get(p.id), m = b.includes(p) ? 'sad' : ''; if (m && a.mood !== 'sad') { a.note = .9; Sound.play('stuck'); if (!busy && (D.seen.off || 0) < 4) { D.seen.off = (D.seen.off || 0) + 1; tell(V.ferry(st).route.includes(p.c) ? 'Their way out is blocked! Tap them to step off.' : 'This plane skips their city. Tap them to step off.', 3.4); } } a.mood = m; a.ok = !b.includes(p); }
 }
 
+/* Playtest log: per level how often it was started, won, lost, undone, hinted, and for how many seconds. It stays on this device.
+   Opening the game once at #playtest adds a button in Settings that copies it, so testers can send it to you. tools/playtest.mjs reads the reports. */
+let since = null;
+const note = (k, n) => { if (mode !== 'play') return; const id = day ? 'd' : String(no + 1), r = D.log[id] = D.log[id] || {}; r[k] = (r[k] || 0) + (n ?? 1); };
+const clockOut = () => { if (since !== null) note('t', Math.round(T - since)); since = null; };
+if (location.hash === '#playtest') D.pt = true;
+{ const d = today(); if (!D.days.includes(d)) { D.days.push(d); save(); } }
+
 /* ---------- Flow ---------- */
 function title() {
-  gen++; mode = 'title'; tws = []; lv = st = null; world(D.open > 20 ? 20 : 0); theme = 0; cam = 1; busy = false; toast = null; parts = []; hint = null; say = []; showSay(); acts = new Map();
+  clockOut(); gen++; mode = 'title'; tws = []; lv = st = null; world(D.open > 20 ? 20 : 0); theme = 0; cam = 1; busy = false; toast = null; parts = []; hint = null; say = []; showSay(); acts = new Map();
   Object.assign(F, { x: 0, dy: 0, door: 0, alt: 1, spin: 1, tilt: 0, trip: null, pos: null, at: -1, full: 5, f: { t: 'N', cap: 5, route: [0] } });
   [2, 0, 1, 3, 4].forEach((c, i) => acts.set(i, { p: { c, id: i + 2, w: 1 }, sp: 'plane', x: A.deckX(F.f, [1, 1, 1, 1, 1].map(() => ({ w: 1 })))[i], y: -35, z: 0, sc: 1, rev: 1, mood: i % 2 ? 'happy' : '' }));
   isles = []; for (let i = -2; i < 5; i++) isles.push({ c: (i + 8) % 5, x: scr + 210 + i * 250, n: 0 });
   $('tDaily').classList.toggle('new', !D.daily[today()]); { let n = D.open - 1; for (let i = 0; i < D.open; i++) if (!D.stars[i]) { n = i; break; } if (D.cur && D.cur.v === LV) n = D.cur.n; $('tPlay').textContent = D.open > 1 || D.cur ? 'Play level ' + (n + 1) : 'Play'; const np = nextPlane(); $('tNext').textContent = D.open < 2 || !np ? 'Last in, first out. Drop everyone home.' : np.need - total() + (np.need - total() > 1 ? ' more stars' : ' more star') + ' for ' + np.name; } $('title').hidden = false; $('hud').hidden = $('tools').hidden = true; resize();
 }
 function begin(n, daily, cur) {
+  clockOut();
   const replay = cur && cur.path;
   gen++; tws = []; mode = 'play'; no = n; day = daily || null; lv = daily ? made[daily] ||= dailyLevel(daily) : levelAt(n); st = V.start(lv); hist = []; path = []; hinted = !!(cur && cur.h); hint = null; busy = false; spd = 1; parts = []; isles = []; catGo = []; toast = null; hover = -1;
   world(n, daily); cam = 0; cx.v = 0; acts = new Map();
@@ -163,7 +173,7 @@ function begin(n, daily, cur) {
   $('title').hidden = true; $('hud').hidden = $('tools').hidden = false; $('hName').innerHTML = daily ? 'Daily flight' : 'Level ' + (n + 1) + (n % 10 === 9 ? '<small>Very hard</small>' : (n < N ? HARD.includes(n) : n % 10 === 4 || n % 10 === 8) ? '<small>Hard</small>' : '');
   Object.assign(F, { f: V.ferry(st), x: X0 - 420, dy: 0, door: 0, alt: 0, spin: .15, tilt: 0, full: V.weight(st.deck), trip: null, pos: null, at: -1 }); shown = V.spare(st); homeN = st.home; undone = !!(cur && cur.x);
   layout(); place(0); tw(F, { x: 0 }, RM ? 0 : .7, 'out'); if (!replay || !replay.length) for (const a of acts.values()) if (a.sp === 'quay') { a.sc = 0; const d = .1 + (a.y - Y.q) / 900 + (a.x / 2600); wait(d).then(() => tw(a, { sc: 1 }, .32, 'back')); }
-  store(); say = replay && replay.length ? [] : intro(n, daily); showSay(); buttons();
+  since = T; if (!replay || !replay.length) note('s'); store(); say = replay && replay.length ? [] : intro(n, daily); showSay(); buttons();
 }
 /* A half-played story level and the daily are kept apart */
 const keep = v => { if (day) D.curD = v; else D.cur = v; };
@@ -293,7 +303,7 @@ function loseLives(n) { const s = Math.max(0, shown); for (let i = 0; i < n; i++
 /* Rewinds k moves. Cuts a flight short if one is playing. */
 function rewind(k) {
   if (mode !== 'play' || !hist.length || k < 1 || st.over === 'win') return; const o = st, cut = !!(busy || F.trip); gen++;
-  while (k-- && hist.length) { st = hist.pop(); path.pop(); }
+  note('u'); if (since === null) since = T; while (k-- && hist.length) { st = hist.pop(); path.pop(); }
   const old = tws; tws = []; for (const t of old) t.res(); hint = null; say = []; $('say').hidden = true; toast = null; catGo = []; isles = []; busy = false; spd = 1; cam = 0; cx.v = 0;
   for (const a of acts.values()) Object.assign(a, { busy: 0, sc: 1, sq: 0, walk: 0, z: 0, hop: 0, sh: 0, note: 0, ch: 0 });
   Object.assign(F, { f: V.ferry(st), full: V.weight(st.deck), door: 0, dy: 0, x: 0, trip: null, pos: null, at: -1, alt: 0, spin: .15, tilt: 0 }); shown = V.spare(st); homeN = st.home; undone = true; Sound.play('undo');
@@ -311,7 +321,7 @@ function askHint() {
   if (busy || mode !== 'play' || st.over) return; if (say.length) return nextSay();
   const r = V.solve(st, { nodes: 220000 }); Sound.play('tap');
   if (r === null) { const k = rescue(); return tell('No way to win from here. Undo ' + k + (k > 1 ? ' moves.' : ' move.'), 3.5); } if (!r) return tell('No hint found from here. Undo a few moves.', 3);
-  const free = no === 0 && !day, first = !hinted && !free; hinted = hinted || !free; hint = r[0]; store(); buttons(); // the tutorial points anyway, so a hint there costs nothing
+  note('h'); const free = no === 0 && !day, first = !hinted && !free; hinted = hinted || !free; hint = r[0]; store(); buttons(); // the tutorial points anyway, so a hint there costs nothing
   if (hint.h) tell('Take off now.'); else if (first) tell('With a hint, this level gives two stars at most.', 3); $('live').textContent = hintText() + (first && !hint.h ? ' With a hint, this level gives two stars at most.' : '');
 }
 const hintText = () => hint.h ? 'Hint: take off now.' : hint.b !== undefined ? 'Hint: board the ' + A.STOPS[st.bench[hint.b].c].name + ' traveler from the lounge.' : 'Hint: board line ' + (hint.q + 1) + ', ' + A.STOPS[V.front(st, hint.q).c].name + '.';
@@ -327,7 +337,7 @@ function award() {
   for (const m of MISSIONS) if (!D.done[m.id] && m.val() >= m.goal) { D.done[m.id] = 1; gain.done.push(m); }
 }
 function finish() {
-  const win = st.over === 'win', my = gen; if (win) { Sound.play('win'); for (let i = 0; i < 5; i++) setTimeout(() => my === gen && confetti(), i * 220); } else { losses[lossKey()] = (losses[lossKey()] || 0) + 1; Sound.play('lose'); }
+  const win = st.over === 'win', my = gen; note(win ? 'w' : 'l'); clockOut(); save(); if (win) { Sound.play('win'); for (let i = 0; i < 5; i++) setTimeout(() => my === gen && confetti(), i * 220); } else { losses[lossKey()] = (losses[lossKey()] || 0) + 1; Sound.play('lose'); }
   setTimeout(() => my === gen && endCard(win, win ? won : 0), win ? 950 : 500);
 }
 function streak() { let n = 0; const d = new Date(); if (!D.daily[dayKey(d)]) d.setDate(d.getDate() - 1); while (D.daily[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); } return n; }
@@ -356,10 +366,12 @@ function endCard(win, n) {
   }
   ended = true; $('end').showModal(); A1.focus();
 }
+const copy = async (txt, box) => { try { await navigator.clipboard.writeText(txt); return true; } catch (e) { const a = document.createElement('textarea'); a.value = txt; box.append(a); a.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} a.remove(); return ok; } };
+$('sRep').onclick = async () => { const ok = await copy('CHUTE1 ' + JSON.stringify({ days: D.days, open: D.open, log: D.log }), $('set')); $('sRep').textContent = ok ? 'Copied. Send it to the developer.' : 'Copying is blocked here'; setTimeout(() => $('sRep').textContent = 'Copy play report', 2600); };
 /* Spoiler-free daily result to paste anywhere: one square per flight */
 $('eS').onclick = async () => {
   let s = V.start(lv), t = ''; for (const m of lastPath) { const r = V.play(s, m); s = r.s; if (r.ev && r.ev.trip) t += r.ev.trip.back.length ? '🟨' : '🟩'; } const n = D.daily[day] || 0, txt = 'Chute Route, daily flight ' + day + '\n' + t + ' ' + '★'.repeat(n) + '☆'.repeat(3 - n); let ok = false;
-  try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) { const a = document.createElement('textarea'); a.value = txt; $('end').append(a); a.select(); try { ok = document.execCommand('copy'); } catch (e) {} a.remove(); }
+  ok = await copy(txt, $('end'));
   $('eS').textContent = ok ? 'Copied. Paste it anywhere!' : 'Copying is blocked here'; setTimeout(() => $('eS').textContent = 'Copy my result', 2200);
 };
 let ended = false; $('end').addEventListener('cancel', e => e.preventDefault()); $('end').addEventListener('close', () => { if (ended) $('end').showModal(); }); // Esc must not strand the player without the end card
@@ -415,7 +427,7 @@ for (const [i, k] of [['sSnd', 's'], ['sMus', 'm'], ['sFast', 'fast'], ['sHap', 
 let sure = 0; // time of the first tap; a double tap is one tap
 $('sWipe').onclick = () => { if (sure && Date.now() - sure < 600) return; if (!sure) { sure = Date.now(); $('sWipe').textContent = 'Tap again to erase everything'; setTimeout(() => { sure = 0; $('sWipe').textContent = 'Reset progress'; }, 3500); return; } try { localStorage.removeItem(KEY); } catch (e) {} D = { ...FRESH(), s: D.s, m: D.m, hap: D.hap, fast: D.fast }; save(); shut(); sure = 0; $('sWipe').textContent = 'Reset progress'; title(); };
 $('sRe').onclick = () => { shut(); begin(no, day); };
-$('tSet').onclick = $('bSet').onclick = e => { $('sRe').hidden = mode !== 'play'; $('sBack').hidden = !Shop.on; Sound.play('tap'); $('set').showModal(); }; $('bMap').onclick = () => { Sound.play('tap'); title(); openMap(); };
+$('tSet').onclick = $('bSet').onclick = e => { $('sRe').hidden = mode !== 'play'; $('sBack').hidden = !Shop.on; $('sRep').hidden = !D.pt; Sound.play('tap'); $('set').showModal(); }; $('bMap').onclick = () => { Sound.play('tap'); title(); openMap(); };
 $('bUndo').onclick = undo; $('bHint').onclick = askHint; $('bHorn').onclick = () => act({ h: 1 }); $('sayB').onclick = nextSay;
 $('tPlay').onclick = () => { Sound.wake(); Sound.play('takeoff'); const c = D.cur; if (c && !c.day && c.v === LV) return begin(c.n, null, c); let n = D.open - 1; for (let i = 0; i < D.open; i++) if (!D.stars[i]) { n = i; break; } begin(n); };
 function openDaily() {
