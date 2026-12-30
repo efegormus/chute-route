@@ -9,7 +9,9 @@ Ready to paste. Images are in `docs/store/`.
 | Play short description (max 80) | Board the plane in the right order, then parachute everyone home. |
 | App Store keywords (max 100) | puzzle,sort,plane,queue,jam,logic,brain,travel,airport,parachute,order,relax,offline,casual |
 | Category | Games, Puzzle |
-| Price | Free, no ads, no purchases |
+| Price | Free, no ads, two optional one-time purchases |
+| In-app purchase `unlock_levels` | **All levels.** Open all 40 levels right away. |
+| In-app purchase `unlock_planes` | **All planes.** Fly every plane without collecting stars. |
 
 ## Description
 
@@ -25,11 +27,12 @@ Tap the travelers to board them, then watch them parachute over Paris, Tokyo, Ca
 • Silly planes to unlock, from a bumblebee to a shark
 • Unlimited undo, hints that really solve the level
 • Plays offline, with no ads and no accounts
+• Everything can be earned by playing. Two optional purchases just save time
 
 Can you get everyone home without a single seat wasted?
 
 ## App Store: App Privacy
-Data Not Collected.
+Data Not Collected. (The app itself collects nothing. Purchases are handled by Apple. If you later add analytics, ads or a purchase server, change this answer.)
 
 ## Google Play: Data safety
 No data collected, no data shared. Target audience: choose 13+ to stay outside the Families program, or all ages if you accept its extra rules.

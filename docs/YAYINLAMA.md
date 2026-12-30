@@ -57,12 +57,46 @@ Web linkini en az 10 kişiye, mümkünse birkaçı yabancı, gönder. Açıklama
 
 **Ret riski:** Apple, web sitesi gibi duran uygulamaları 4.2 maddesiyle reddedebilir. Bu oyun çevrimdışı çalışıyor, titreşim kullanıyor ve kendi içeriği var, ama onay garantisi yok. İnceleme notuna şunu yaz: *"This is a complete offline game. All levels, art and sound are inside the app. It does not load a website."*
 
-## 5. Güncelleme çıkarma
+## 5. Ödeme sistemi
+
+Oyunda iki tek seferlik ürün var. Ürün kimlikleri iki mağazada da **birebir** şöyle olmalı:
+
+| Kimlik | Ne açar? | Önerilen başlangıç fiyatı |
+|---|---|---|
+| `unlock_levels` | 40 bölümün tamamı | 1,99-2,99 dolar |
+| `unlock_planes` | Bütün uçaklar | 1,99-2,99 dolar |
+
+Fiyatı koda yazma. Oyun fiyatı mağazadan, oyuncunun kendi para biriminde okur.
+
+**Önce bilgisayarında dene:** `npm start` ile oyunu `localhost` üzerinde aç. Orada para çekmeyen bir deneme mağazası çalışır, düğmelerde "Test" yazar. İnternetteki web sürümünde satış yoktur.
+
+**Google Play**
+1. Play Console'da **Payments profile** oluştur, banka ve vergi bilgilerini gir.
+2. Uygulamayı bir test kanalına en az bir kez yükle. Ürünler ancak ondan sonra açılır.
+3. **Monetize with Play > Products** altında iki tek seferlik ürünü oluştur, fiyatlandır ve **etkinleştir**.
+4. **Settings > License testing** altına kendi Gmail adresini ekle. Böylece gerçek para ödemeden satın alıp iptal ederek denersin.
+
+**App Store**
+1. App Store Connect > **Business** altında **Paid Apps** sözleşmesini kabul et, banka ve vergi formlarını doldur. Sözleşme etkin olmadan ürünler oyuna gelmez.
+2. Uygulamanın **In-App Purchases** bölümünde iki **Non-Consumable** ürün oluştur. Her biri için ad, açıklama, fiyat ve bir ekran görüntüsü istenir.
+3. Xcode'da **Signing & Capabilities > + Capability > In-App Purchase** ekle.
+4. **Users and Access > Sandbox** altında test hesabı aç ve telefonda onunla dene.
+5. İlk ürünleri uygulamanın ilk sürümüyle **birlikte** incelemeye gönder.
+
+**Yayından önce mutlaka dene:** satın alma, vazgeçme, uçak modunda açma, uygulamayı silip kurduktan sonra **Restore purchases**.
+
+**Vergi:** Mağazalar komisyonunu kesip kalanını öder. Bu gelirin Türkiye'deki vergisi için bir mali müşavire danış.
+
+## 6. Database ne zaman gerekir?
+
+Şimdi gerekmiyor. İlerleme telefonda, satın alımlar mağazada duruyor, günün seferi tarihten üretiliyor. Gerekirse sıra şöyle: önce ölçüm (GameAnalytics veya Firebase Analytics), sonra bulut kaydı ve günlük sıralama (Firebase veya Supabase). Her biri gizlilik politikasını ve mağaza veri formlarını değiştirir.
+
+## 7. Güncelleme çıkarma
 
 1. `package.json` içindeki `version` değerini artır, `CHANGELOG.md`'ye ne değiştiğini yaz.
-2. Commit'le, sonra `git tag v1.0.1` ve `git push --tags`. Web sürümü ve AAB kendiliğinden hazırlanır.
+2. Commit'le, `git push` de, sonra `git tag v1.0.1` ve `git push --tags`. Web sürümü ve AAB kendiliğinden hazırlanır.
 3. AAB'yi Play Console'a, yeni arşivi App Store Connect'e yükle.
 
-## Para kazanma
+## 8. Sonraki gelir adımı
 
-İlk sürümde reklam ve satın alma yok. Önce insanlar geri dönüyor mu, onu ölç. Dönüyorlarsa sıradaki doğal adım isteğe bağlı ödüllü reklam (ek can, ipucu) ve tek seferlik "reklamsız" paketidir. Bunları eklersen gizlilik politikası ve mağazaların veri formları da değişmek zorunda.
+Önce insanlar geri dönüyor mu, onu ölç. Dönüyorlarsa isteğe bağlı ödüllü reklam (ek can, ipucu) eklenebilir. Reklam eklersen gizlilik politikası ve mağazaların veri formları da değişmek zorunda.

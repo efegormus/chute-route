@@ -25,6 +25,7 @@ No build step and no runtime dependencies: open `www/index.html` and it runs.
 - `www/engine.js`: rules, solver, level generator and a simulated player. It never touches the screen, so the same file runs in the game, the tests and the level builder.
 - `www/game.js`: settles every move in the engine at once, then plays back the result as animation.
 - `www/art.js`, `www/audio.js`: every picture is drawn on canvas and every sound is synthesised. There are no image or audio files.
+- `www/shop.js`: two optional one-time purchases through Google Play and the App Store. No server.
 - `tools/build.mjs`: builds the 40 levels.
 - `tools/native.mjs`: turns the web game into Android and iOS apps with Capacitor.
 
