@@ -18,7 +18,7 @@ const Shop = window.Shop = {
   /* Asks the store what this account owns. If the store can't answer, what we knew before stays. */
   async refresh() {
     if (!NP) return true;
-    try { const { purchases } = await NP.getPurchases({ productType: 'inapp' }); for (const k in ITEMS) own[k] = purchases.some(t => t.productIdentifier === ITEMS[k] && paid(t)); keep(); return true; } catch (e) { return false; }
+    try { const { purchases } = await NP.getPurchases({ productType: 'inapp' }); let changed = false; for (const k in ITEMS) { const has = purchases.some(t => t.productIdentifier === ITEMS[k] && paid(t)); if (has !== own[k]) { own[k] = has; changed = true; } } if (changed) keep(); return true; } catch (e) { return false; }
   },
   async prices() {
     if (test) { price.levels = price.planes = 'Test'; }
