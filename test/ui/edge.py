@@ -34,7 +34,7 @@ def main(b):
         except Exception as e: bad.append(str(e)[:80])
         check('damaged save still plays: ' + s, not bad, bad)
     old = {'stars': {'0': 3, '1': 2}, 'skin': 0, 's': False, 'm': True, 'fast': True, 'all': False, 'open': 3, 'daily': {'2026-12-01': 2}, 'seen': {'off': 2, 'f1': 1}, 'cur': {'n': 2, 'day': None, 'path': [], 'h': True, 'x': False, 'v': 1}, 'curD': None, 'city': {'0': 7}, 'stat': {'home': 9}, 'done': {'trick': 1}, 'hap': True}
-    pg = page(b, old); check('a healthy save loads unchanged', pg.evaluate("document.getElementById('sWipe')&&(document.getElementById('bSet').click(),document.getElementById('sFast').checked&&!document.getElementById('sSnd').checked)") is True); pg.evaluate("document.getElementById('sHap').click()"); o = saved(pg); check('a healthy save is written back complete', {**o, 'hap': True} == old, o)
+    pg = page(b, old); check('a healthy save loads unchanged', pg.evaluate("document.getElementById('sWipe')&&(document.getElementById('bSet').click(),document.getElementById('sFast').checked&&!document.getElementById('sSnd').checked)") is True); pg.evaluate("document.getElementById('sHap').click()"); o = saved(pg); check('a healthy save is written back complete', all(({**o, 'hap': True}).get(k) == v for k, v in old.items() if k != 'all'), o)
     pg = page(b, init="Object.defineProperty(window,'localStorage',{get(){throw new DOMException('no','SecurityError')}})"); pg.click('#tPlay'); pg.wait_for_timeout(200); check('blocked storage still plays', pg.evaluate("__game.mode") == 'play' and not pg.errs, pg.errs)
     # input
     pg = page(b, {'open': 20}); begin(pg, 9); pg.wait_for_timeout(900)

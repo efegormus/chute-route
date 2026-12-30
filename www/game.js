@@ -10,7 +10,7 @@ const STAR = '<svg viewBox="0 0 24 24"><path d="m12 2.4 2.9 6.2 6.8.8-5 4.7 1.3 
 
 /* ---------- Save ---------- */
 const KEY = 'chute-route-1';
-const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, all: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, log: {}, days: [], pt: false, city: {}, stat: {}, done: {}, hap: true });
+const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, log: {}, days: [], pt: false, city: {}, stat: {}, done: {}, hap: true });
 /* A damaged save must never stop the game: keep every value of the right kind, replace the rest */
 const LV = 1, TOP = 2000; // LV: level file version; when it changes, half-played levels are dropped
 function tidy(o) {
