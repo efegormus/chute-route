@@ -77,19 +77,21 @@ function levelAt(n) {
 let mode = 'title', no = 0, day = null, lv = null, st = null, hist = [], path = [], hinted = false, hint = null, losses = {}, busy = false, gen = 0, spd = 1;
 let T = 0, theme = 0, scr = 0, cam = 1, isles = [], acts = new Map(), parts = [], toast = null, shown = 0, catGo = [], say = [], nextJump = 1, jid = 100, homeN = 0, undone = false;
 const F = { x: 0, f: null, full: 0, dy: 0, door: 0, alt: 0, spin: .15, tilt: 0 }; // the plane on screen
+let side = false; // phone on its side: the buttons move next to the board, so the board can be bigger
 let W, HH, K = 1, dpr = 1, X0, X1, VH, Y = {}, cache = {};
 const world = (n, d) => { theme = d ? new Date(d + 'T12:00').getDay() % 4 : Math.floor(n / 10) % 4; A.useSet(theme > 1 ? 1 : 0); Sound.setChapter(theme); };
 
 function resize() {
-  W = Math.max(1, innerWidth); HH = Math.max(1, innerHeight); dpr = Math.min(2.5, devicePixelRatio || 1); K = Math.min(W / 400, HH / 760, 1.5); VH = HH / K; X0 = 200 - W / 2 / K; X1 = 200 + W / 2 / K;
+  W = Math.max(1, innerWidth); HH = Math.max(1, innerHeight); dpr = Math.min(2.5, devicePixelRatio || 1); K = Math.min(W / 400, HH / 760, 1.5); side = HH < 560 && W > HH * 1.3; if (side) K = Math.min(HH / 610, W / 900); VH = HH / K; X0 = 200 - W / 2 / K; X1 = 200 + W / 2 / K;
   cv.width = Math.round(W * dpr); cv.height = Math.round(HH * dpr); document.documentElement.style.setProperty('--k', K); cache = {}; layout();
 }
 function layout() {
-  const hb = $('hud').hidden ? 58 : $('hud').getBoundingClientRect().bottom / K, tb = $('tools').hidden ? VH - 70 : $('tools').getBoundingClientRect().top / K, e = Math.max(0, VH - 760 - Math.max(0, hb - 58));
+  const hb = side && mode === 'play' ? 2 : $('hud').hidden ? 58 : $('hud').getBoundingClientRect().bottom / K, tb = side && mode === 'play' ? VH : $('tools').hidden ? VH - 70 : $('tools').getBoundingClientRect().top / K, e = Math.max(0, VH - 760 - Math.max(0, hb - 58));
   Y.strip = hb + 6; Y.route = Y.strip + 66; Y.sea = Y.route + 236 + e * .3; Y.quay = Y.sea + 24; Y.bench = Y.quay + 72 + e * .06; Y.q = Y.bench + 60 + e * .06; Y.end = tb - 10; Y.slide = Math.max(90, Math.min(200, VH - Y.quay - 150));
   Y.gap = 54; if (lv) lv.q.forEach((q, i) => { Y.gap = Math.min(Y.gap, (Y.end - Y.q - (lv.cat[i] ? 46 : 0)) / Math.max(1, q.length - 1)); });
-  Y.hz = Y.sea + Y.slide * .22; Y.isl = Y.sea + Y.slide * .8;
-  if (mode === 'title') { const low = $('title').querySelector('p').getBoundingClientRect().top / K; Y.isl = low - 44; Y.hz = Y.isl - 62; Y.sea = Y.isl - 118; }
+  Y.hz = Y.sea + Y.slide * .22; Y.isl = Math.min(Y.sea + Y.slide * .8, Y.quay + Y.slide - 38); // name signs stay above the gate
+  if (mode === 'title') { const low = $('title').querySelector('p').getBoundingClientRect().top / K; Y.isl = low - 44; Y.hz = Y.isl - 62; Y.sea = Y.isl - 118; const h = $('title').querySelector('h1').getBoundingClientRect(), s = (Y.sea + 14 - h.bottom / K) / 161; F.px = 200; F.fit = Math.max(.5, Math.min(.92, s)); // the plane shrinks to fit under the logo
+    if (s < .4) { F.px = X0 + (h.left + 60) / 2 / K; F.fit = .7; Y.sea = Math.max(Y.sea, 130); } } // no room at all: it flies beside the logo
   if (lv && st && !busy) place(0); // mid-flight the travelers settle by themselves when it ends
 }
 const qx = i => 200 + (i - (lv.q.length - 1) / 2) * Math.min(80, 372 / lv.q.length);
@@ -115,7 +117,7 @@ const cx = { sky: 0 };
 function camSet(v, d) { cx.v = cam; return tw(cx, { v }, d, 'io'); }
 
 /* ---------- Travelers on screen ---------- */
-const planePos = () => mode === 'title' ? { x: 200, y: Y.sea + Math.sin(T * 1.3) * 5, s: .92 }
+const planePos = () => mode === 'title' ? { x: F.px || 200, y: Y.sea + Math.sin(T * 1.3) * 5, s: F.fit || .92 }
   : { x: 200 + F.x + cam * 34, y: Y.sea + F.dy - F.alt * 64 + (RM ? 0 : Math.sin(T * 1.9) * 3 * F.alt), s: 1 - F.alt * .38 };
 function spot(p) {
   let i;
@@ -171,9 +173,9 @@ function intro(n, daily) {
     return [['bags', 5, 'Travelers with a suitcase take two seats.'], ['umb', 10, 'You only see who’s under an umbrella when they reach the front.'], ['cats', 14, 'A sleeping cat blocks its line. The tag says how many more planes have to leave.'], ['pairs', 20, 'Travelers holding hands board together, once both are at the front.'], ['car', 25, 'On the orange cargo plane the rule flips: first in, first out.'], ['clock', 30, 'A clock shows how many flights that traveler has to get home.']].filter(([k, n]) => has[k] && D.open <= n).map(x => x[2]);
   }
   return {
-    0: ['Hi, I’m Captain Gus! See the route up top? We fly over Tokyo first, then Cairo.', 'One rule: last in, first out! So board the Cairo travelers first and keep the door free for Tokyo.'],
+    0: ['Hi, I’m Captain Gus! Look at the route at the top. We fly to Tokyo first, then Cairo.', 'One rule: last in, first out! So board the Cairo travelers first and keep the door free for Tokyo.'],
     1: ['If someone’s way out is blocked, they can’t jump. They fly back with us and cost you a life.', 'Boarded the wrong person? Tap them on the plane and they’ll step off.'],
-    3: ['The small cards up top are the next planes. Their routes differ, so think one flight ahead.'],
+    3: ['The small cards at the top are the next planes. Their routes differ, so think one flight ahead.'],
     5: ['Whoa, big suitcase! Travelers with luggage take two seats.'],
     6: ['The red button takes off before the plane is full. Every empty seat costs a life, though.'],
     10: ['It’s raining! You only see who’s under an umbrella when they reach the front of the line.'],
@@ -183,7 +185,7 @@ function intro(n, daily) {
     30: ['Tight connection! The clock shows how many flights that traveler has left. Get them home in time.']
   }[n] || [];
 }
-function showSay() { $('say').hidden = !say.length; if (say.length) { $('live').textContent = $('sayT').textContent = say[0]; $('sayB').textContent = say.length > 1 ? 'Next' : 'Got it'; } else if (mode === 'play' && !st.over) { if (no === 0 && !day) guide(); else if (!hist.length) tell('Goal: get all ' + acts.size + ' travelers home in ' + lv.f.length + ' flights.', 3); $('live').textContent += ' ' + status(); } }
+function showSay() { $('say').hidden = !say.length; if (say.length) { $('live').textContent = $('sayT').textContent = say[0]; $('sayB').textContent = say.length > 1 ? 'Next' : 'Got it'; } else if (mode === 'play' && !st.over) { if (no === 0 && !day) guide(); else if (!hist.length) tell('Goal: get all ' + acts.size + ' travelers home in ' + lv.f.length + ' flights.', 3); $('live').textContent = (hist.length || no === 0 && !day ? '' : toast.s + ' ') + status(); } }
 const nextSay = () => { say.shift(); Sound.play('tap'); showSay(); };
 function guide() { const r = V.solve(st); hint = r && r[0] || null; }
 function buttons() {
@@ -262,7 +264,7 @@ async function trip(ev, old) {
     for (const p of t.back) { const a = acts.get(p.id), P = planePos(), s = spot(p); a.x = P.x + a.x * P.s; a.y = P.y + a.y * P.s; a.sp = 'quay'; a.busy = 1; Sound.play('undo'); tw(a, { x: s.x, y: s.y }, .36, 'io', 46).then(() => { a.busy = 0; a.sq = 1; tw(a, { sq: 0 }, .3, 'out'); }); await wait(.13); if (!ok()) return; }
     await wait(.2); if (!ok()) return; F.door = 1; F.spin = 1;
   }
-  const lost = Math.max(0, shown) - Math.max(0, V.spare(st)); if (!last && lost > 0) loseLives(lost); shown = V.spare(st); F.trip = null;
+  const lost = Math.max(0, shown) - Math.max(0, V.spare(st)); if (!last) { if (lost > 0) loseLives(lost); shown = V.spare(st); } /* after a win no seats are left, which is not "no lives left" */ F.trip = null;
   if (!last) {
     camSet(0, .5); await tw(F, { x: X1 + 60 }, .5, 'in'); if (!ok()) return;
     for (const a of acts.values()) if (a.sp === 'world') a.sp = 'gone'; isles = [];
@@ -305,7 +307,7 @@ function rescue() { let k = 0; for (let i = hist.length - 1; i >= 0; i--) { k++;
 function askHint() {
   if (busy || mode !== 'play' || st.over) return; if (say.length) return nextSay();
   const r = V.solve(st, { nodes: 220000 }); Sound.play('tap');
-  if (r === null) { const k = rescue(); return tell('No way to win from here. Undo ' + k + (k > 1 ? ' moves.' : ' move.'), 3.5); } if (!r) return tell('This one’s a knot! Undo a few moves.', 3);
+  if (r === null) { const k = rescue(); return tell('No way to win from here. Undo ' + k + (k > 1 ? ' moves.' : ' move.'), 3.5); } if (!r) return tell('No hint found from here. Undo a few moves.', 3);
   const free = no === 0 && !day, first = !hinted && !free; hinted = hinted || !free; hint = r[0]; store(); buttons(); // the tutorial points anyway, so a hint there costs nothing
   if (hint.h) tell('Take off now.'); else if (first) tell('With a hint, this level gives two stars at most.', 3); $('live').textContent = hintText() + (first && !hint.h ? ' With a hint, this level gives two stars at most.' : '');
 }
@@ -552,7 +554,7 @@ function frame(now) {
   if (theme === 1 && !RM) { g.strokeStyle = 'rgba(230,242,248,.4)'; g.lineWidth = 1.3; g.beginPath(); for (let i = 0; i < 80; i++) { const x = X0 + mod(i * 97.3 - T * 90 - scr * .5, X1 - X0 + 40), y = mod(i * 61.7 + T * (620 + i % 5 * 60), VH + 40) - 20; g.moveTo(x, y); g.lineTo(x - 2.6 - cam * 5, y + 15); } g.stroke(); }
   drawParts(dt); if (mode === 'play') panels();
   if (hint && !busy && mode === 'play' && !hint.h && !say.length) { const p = hint.b !== undefined ? st.bench[hint.b] : V.front(st, hint.q), a = p && acts.get(p.id); if (a) A.hand(g, a.x + 9, a.y - 4, T); }
-  if (toast) { toast.t -= raw; const k = Math.min(1, toast.t * 4); g.globalAlpha = Math.max(0, k); g.font = "16px 'Paytone One'"; const w = g.measureText(toast.s).width + 34, z = Math.min(1, 390 / w); g.save(); g.translate(200, busy && cam > .4 ? Y.quay + Y.slide - 24 : Y.sea - 128); g.scale(z, z); rr(g, -w / 2, -18, w, 36, 18, '#16294D'); g.fillStyle = '#FFE08A'; g.textAlign = 'center'; g.fillText(toast.s, 0, 5.6); g.restore(); g.globalAlpha = 1; if (toast.t <= 0) toast = null; }
+  if (toast) { toast.t -= raw; const k = Math.min(1, toast.t * 4); g.globalAlpha = Math.max(0, k); g.font = "16px 'Paytone One'"; const w = g.measureText(toast.s).width + 34, z = Math.min(Math.max(1, .85 / K), Math.min(X1 - X0, side ? 560 : 400) * .975 / w); g.save(); g.translate(200, busy && cam > .4 ? Y.quay + Y.slide + 56 : Y.sea - 128); g.scale(z, z); rr(g, -w / 2, -18, w, 36, 18, '#16294D'); g.fillStyle = '#FFE08A'; g.textAlign = 'center'; g.fillText(toast.s, 0, 5.6); g.restore(); g.globalAlpha = 1; if (toast.t <= 0) toast = null; }
   if (say.length) { const x = $('sayG').getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 150, 150); x.translate(74, 144); x.scale(-2.2, 2.2); A.gull(x, T, 1); }
 }
 

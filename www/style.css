@@ -49,3 +49,18 @@ dialog.full{width:100%;height:100%;max-width:none;max-height:none;background:#14
 @keyframes pop{from{transform:scale(.6);opacity:0}}@keyframes up{from{transform:translate(-50%,40px);opacity:0}}@keyframes star{from{transform:scale(0) rotate(-90deg)}}@keyframes bob{50%{transform:translateY(-5px)}}
 @media(max-height:560px){#title{padding:12px 20px}#title h1 br{display:none}#title h1{font-size:44px}#title .big{min-height:52px}#tools button{min-height:44px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Dialogs always fit the screen: the list of rewards scrolls first, then the card itself */
+dialog.card{max-height:calc(100% - 16px);overflow:auto}#eGain{max-height:max(130px,calc(100vh - 460px));overflow:auto}
+@media(min-height:700px){#end{max-height:none;overflow:visible}}
+@media(max-height:699px){#eStars{margin-top:-12px}#end{gap:10px}#eStars{height:74px}#eStars svg{width:58px;height:58px}#eStars svg:nth-child(2){width:74px;height:74px}#eStars canvas{width:84px;height:84px}#end h2{font-size:26px}#end .big{min-height:52px;font-size:20px}}
+/* Focus ring: yellow on dark, navy on light */
+dialog.card :focus-visible,#title :focus-visible,#tools :focus-visible,#sayB:focus-visible{outline-color:var(--navy)}canvas#c:focus-visible{outline:4px solid var(--sun);outline-offset:-4px}
+@media(max-width:379px){#tools{padding:0 8px;gap:7px}#tools button{font-size:15px;gap:4px;padding:6px 4px;white-space:nowrap}#tools svg{width:20px;height:20px}#eRow button,#title nav div button{padding:8px 4px;font-size:15px}#dWeek{padding:12px 4px 10px;gap:2px}#dWeek li{font-size:12px}#dWeek i{width:30px;height:30px}}
+/* Phone on its side: buttons beside the board, wide cards */
+@media(max-height:559px) and (min-aspect-ratio:13/10){
+#hud{width:100%;padding:0 max(14px,env(safe-area-inset-right,0px)) 0 max(14px,env(safe-area-inset-left,0px));gap:12px}#hName{margin-right:auto;text-align:left}
+#tools{left:auto;right:max(14px,env(safe-area-inset-right,0px));transform:none;width:132px;padding:0;grid-template-columns:1fr}#tools button{min-height:50px}
+#say{left:max(10px,env(safe-area-inset-left,0px));transform:none;bottom:14px;width:min(36vw,310px);animation:none}#say canvas{width:58px;height:58px}
+dialog.card{width:min(calc(100% - 32px),680px);padding:18px 22px}dialog.card[open]{gap:10px}
+#end:has(#eGain:not([hidden])){grid-template-columns:1fr 1fr;column-gap:20px}#end:has(#eGain:not([hidden]))>*{grid-column:1}#end #eGain{grid-column:2!important;grid-row:1/span 6;align-self:center;max-height:calc(100vh - 60px)}
+#daily{grid-template-columns:1fr 1fr;column-gap:20px}#daily>*{grid-column:1/-1}#daily>button{grid-column:auto;order:9;min-height:52px}}
