@@ -6,18 +6,20 @@ const V = window.Engine, A = window.Art, $ = i => document.getElementById(i), { 
 const cv = $('c'), g = cv.getContext('2d'), RM = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const CHAP = ['Learn the ropes over five famous cities.', 'Umbrellas up, cats asleep.', 'New cities, held hands and cargo planes.', 'Tight connections under the stars.'];
 const HARD = [13, 18, 23, 24, 28, 33, 35, 36, 37, 38], TIERS = [10, 40, 100], TIER = ['', 'bronze', 'silver', 'gold'];
+const BOX = '<svg class="box" viewBox="0 0 24 24"><path fill="#c98a4b" d="M3 8h18v12H3z"/><path fill="#e2a868" d="M2 5h20v5H2z"/><path fill="#ee4b42" d="M10 5h4v15h-4z"/></svg>';
 const STAR = '<svg viewBox="0 0 24 24"><path d="m12 2.4 2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.5l-6 3.3 1.300-6.700-5-4.700 6.800-.800z"/></svg>';
 
 /* ---------- Save ---------- */
 const KEY = 'chute-route-1';
-const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, log: {}, days: [], pt: false, city: {}, stat: {}, done: {}, hap: true });
+const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, log: {}, days: [], pt: false, items: {}, wind: 0, crates: 0, week: {}, remind: false, city: {}, stat: {}, done: {}, hap: true });
 /* A damaged save must never stop the game: keep every value of the right kind, replace the rest */
 const LV = 1, TOP = 2000; // LV: level file version; when it changes, half-played levels are dropped
 function tidy(o) {
   const F = FRESH(), d = { ...F, ...(o && typeof o === 'object' && !Array.isArray(o) ? o : {}) }, int = (v, lo, hi, or) => { v = Math.floor(+v); return v >= lo ? Math.min(v, hi) : or; };
   for (const k in F) if (typeof F[k] === 'boolean' && typeof d[k] !== 'boolean') d[k] = F[k];
-  for (const [k, hi] of [['stars', 3], ['daily', 3], ['seen', 1e9], ['city', 1e9], ['stat', 1e9], ['done', 1]]) { const m = {}; if (d[k] && typeof d[k] === 'object') for (const i in d[k]) { const v = int(d[k][i], 1, hi, 0); if (v) m[i] = v; } d[k] = m; }
+  for (const [k, hi] of [['stars', 3], ['daily', 3], ['seen', 1e9], ['city', 1e9], ['stat', 1e9], ['done', 1], ['items', 999]]) { const m = {}; if (d[k] && typeof d[k] === 'object') for (const i in d[k]) { const v = int(d[k][i], 1, hi, 0); if (v) m[i] = v; } d[k] = m; }
   if (!d.log || typeof d.log !== 'object' || Array.isArray(d.log)) d.log = {}; d.days = Array.isArray(d.days) ? d.days.filter(x => typeof x === 'string').slice(-60) : [];
+  d.wind = int(d.wind, 0, 1e6, 0); d.crates = int(d.crates, 0, 1e6, 0); d.week = d.week && typeof d.week === 'object' && typeof d.week.id === 'string' ? { id: d.week.id, n: int(d.week.n, 0, 1e6, 0), got: d.week.got ? 1 : 0 } : {};
   d.open = int(d.open, 1, TOP, 1); d.skin = int(d.skin, 0, A.SKINS.length - 1, 0);
   const half = c => c && typeof c === 'object' && c.v === LV && Number.isInteger(c.n) && c.n >= 0 && c.n < TOP && Array.isArray(c.path) ? c : null; d.cur = half(d.cur); if (d.cur && d.cur.day) d.cur = null; d.curD = half(d.curD);
   return d;
@@ -45,6 +47,19 @@ const MISSIONS = [
 ];
 const Shop = window.Shop, nextPlane = () => { const t = total(); return Shop.own.planes ? undefined : A.SKINS.find(k => k.need > t); };
 const skin = () => { const k = A.SKINS[D.skin]; return k && (k.need <= total() || Shop.own.planes) ? k : A.SKINS[0]; };
+
+/* ---------- Extras: helpers, crates, tailwind, weekly charter ----------
+   All of it is earned by playing and worked out on the device, with no server. The daily flight uses none of it, so it stays the same for everyone. */
+const HELP = { door: 'side door', seat: 'extra seat' }, have = k => D.items[k] || 0, give = (k, n) => D.items[k] = have(k) + n;
+const gifts = o => Object.keys(o).filter(k => o[k]).map(k => o[k] + ' ' + HELP[k] + (o[k] > 1 ? 's' : '')).join(' and ');
+const CRATE = 5, crate = i => (i + 1) % 4 === 0 ? { door: 2, seat: 2 } : i % 2 ? { seat: 2 } : { door: 1, seat: 1 }; // one crate for every five new levels
+const lift = () => D.wind >= 5 ? 2 : D.wind >= 3 ? 1 : 0; // tailwind: levels won in a row carry extra lives into the next one
+const weekKey = d => { const x = new Date(d); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return dayKey(x); };
+function charter() { // the week's Monday picks the task, so every player gets the same one
+  const id = weekKey(new Date()), n = Math.round(Date.parse(id + 'T12:00Z') / 6048e5), k = n % 6; if (D.week.id !== id) D.week = { id, n: 0, got: 0 };
+  const w = k === 5 ? { text: 'Fly 15 perfect flights', goal: 15, flights: 1 } : { text: 'Bring home 40 travelers in ' + ['yellow', 'red', 'blue', 'purple', 'green'][k], goal: 40, c: k };
+  const left = Math.max(1, 7 - (new Date().getDay() + 6) % 7); return { ...w, left, prize: { door: 2, seat: 2 } };
+}
 
 /* ---------- Levels ---------- */
 function unpack(r) {
@@ -157,19 +172,22 @@ if (location.hash === '#playtest') D.pt = true;
 
 /* ---------- Flow ---------- */
 function title() {
-  clockOut(); gen++; mode = 'title'; tws = []; lv = st = null; world(D.open > 20 ? 20 : 0); theme = 0; cam = 1; busy = false; toast = null; parts = []; hint = null; say = []; showSay(); acts = new Map();
+  clockOut(); broke(); gen++; mode = 'title'; tws = []; lv = st = null; world(D.open > 20 ? 20 : 0); theme = 0; cam = 1; busy = false; toast = null; parts = []; hint = null; say = []; showSay(); acts = new Map();
   Object.assign(F, { x: 0, dy: 0, door: 0, alt: 1, spin: 1, tilt: 0, trip: null, pos: null, at: -1, full: 5, f: { t: 'N', cap: 5, route: [0] } });
   [2, 0, 1, 3, 4].forEach((c, i) => acts.set(i, { p: { c, id: i + 2, w: 1 }, sp: 'plane', x: A.deckX(F.f, [1, 1, 1, 1, 1].map(() => ({ w: 1 })))[i], y: -35, z: 0, sc: 1, rev: 1, mood: i % 2 ? 'happy' : '' }));
   isles = []; for (let i = -2; i < 5; i++) isles.push({ c: (i + 8) % 5, x: scr + 210 + i * 250, n: 0 });
   $('tDaily').classList.toggle('new', !D.daily[today()]); { let n = D.open - 1; for (let i = 0; i < D.open; i++) if (!D.stars[i]) { n = i; break; } if (D.cur && D.cur.v === LV) n = D.cur.n; $('tPlay').textContent = D.open > 1 || D.cur ? 'Play level ' + (n + 1) : 'Play'; const np = nextPlane(); $('tNext').textContent = D.open < 2 || !np ? 'Last in, first out. Drop everyone home.' : np.need - total() + (np.need - total() > 1 ? ' more stars' : ' more star') + ' for ' + np.name; } $('title').hidden = false; $('hud').hidden = $('tools').hidden = true; resize();
 }
+/* Walking away from a lost level ends the tailwind. Going back a few moves and winning keeps it. */
+let lifted = 0;
+function broke() { if (mode === 'play' && st && st.over === 'lose' && !day) { D.wind = 0; save(); } }
 function begin(n, daily, cur) {
-  clockOut();
+  clockOut(); broke();
   const replay = cur && cur.path;
-  gen++; tws = []; mode = 'play'; no = n; day = daily || null; lv = daily ? made[daily] ||= dailyLevel(daily) : levelAt(n); st = V.start(lv); hist = []; path = []; hinted = !!(cur && cur.h); hint = null; busy = false; spd = 1; parts = []; isles = []; catGo = []; toast = null; hover = -1;
+  gen++; tws = []; mode = 'play'; no = n; day = daily || null; lv = daily ? made[daily] ||= dailyLevel(daily) : levelAt(n); lifted = daily ? 0 : cur ? cur.g || 0 : lift(); if (lifted) lv = { ...lv, f: lv.f.map((f, i) => i >= lv.f.length - lifted && f.cap < 7 ? { ...f, cap: f.cap + 1, x: 1 } : f) }; st = V.start(lv); hist = []; path = []; hinted = !!(cur && cur.h); hint = null; busy = false; spd = 1; parts = []; isles = []; catGo = []; toast = null; hover = -1;
   world(n, daily); cam = 0; cx.v = 0; acts = new Map();
   for (const q of lv.q) for (const p of q) acts.set(p.id, { p, x: 0, y: 0, z: 0, sc: 1, rev: p.u ? 0 : 1, sp: 'gone', walk: 0, mood: '', sh: 0 });
-  if (replay) for (const m of replay) { if (!m || !(m.h || lv.q[m.q] || st.bench[m.b])) break; const r = V.play(st, m); if (r.why || r.s.over) break; hist.push(st); path.push(m); st = streakUp(r); }
+  if (replay) for (const m of replay) { if (!m || !(m.h || m.s || m.o || lv.q[m.q] || st.bench[m.b])) break; const r = V.play(st, m); if (r.why || r.s.over) break; hist.push(st); path.push(m); st = streakUp(r); }
   $('title').hidden = true; $('hud').hidden = $('tools').hidden = false; $('hName').innerHTML = daily ? 'Daily flight' : 'Level ' + (n + 1) + (n % 10 === 9 ? '<small>Very hard</small>' : (n < N ? HARD.includes(n) : n % 10 === 4 || n % 10 === 8) ? '<small>Hard</small>' : '');
   Object.assign(F, { f: V.ferry(st), x: X0 - 420, dy: 0, door: 0, alt: 0, spin: .15, tilt: 0, full: V.weight(st.deck), trip: null, pos: null, at: -1 }); shown = V.spare(st); homeN = st.home; undone = !!(cur && cur.x);
   layout(); place(0); tw(F, { x: 0 }, RM ? 0 : .7, 'out'); if (!replay || !replay.length) for (const a of acts.values()) if (a.sp === 'quay') { a.sc = 0; const d = .1 + (a.y - Y.q) / 900 + (a.x / 2600); wait(d).then(() => tw(a, { sc: 1 }, .32, 'back')); }
@@ -177,7 +195,7 @@ function begin(n, daily, cur) {
 }
 /* A half-played story level and the daily are kept apart */
 const keep = v => { if (day) D.curD = v; else D.cur = v; };
-const store = () => { if (mode === 'play' && !day && !path.length && D.cur && D.cur.n !== no && D.cur.path.length) return save(); /* only looking: keep the other half-played level */ keep(mode === 'play' && !st.over ? { n: no, day, path, h: hinted, x: undone, v: LV } : null); save(); };
+const store = () => { if (mode === 'play' && !day && !path.length && D.cur && D.cur.n !== no && D.cur.path.length) return save(); /* only looking: keep the other half-played level */ keep(mode === 'play' && !st.over ? { n: no, day, path, h: hinted, x: undone, g: lifted, v: LV } : null); save(); };
 /* Each twist is explained once, with its picture, wherever the player first meets it (skipping ahead and the daily included) */
 const LESSON = {
   bags: [5, 0, 'Whoa, big suitcase! Travelers with luggage take two seats.'],
@@ -196,17 +214,27 @@ function intro(n, daily) {
     20: ['Welcome to five new cities!']
   }[n] || []).slice();
   for (const k in LESSON) { const [lvl, pic, text] = LESSON[k]; if (has[k] && !D.seen['t_' + k] && D.open <= lvl + 1) { D.seen['t_' + k] = 1; out.push({ text, pic }); } }
+  if (!daily && !D.seen.help && (have('door') || have('seat'))) { D.seen.help = 1; out.push('You have helpers now, at the top right. Side door: for one flight everyone can jump, whatever the order. Extra seat: this plane gets one more seat.'); }
+  if (lifted && !D.seen.wind) { D.seen.wind = 1; out.push('You have a tailwind! Three wins in a row give you an extra life, five give you two. It lasts until you leave a lost level.'); }
   return out;
 }
-function showSay() { $('say').hidden = !say.length; if (say.length) { $('live').textContent = $('sayT').textContent = say[0].text || say[0]; $('sayB').textContent = say.length > 1 ? 'Next' : 'Got it'; } else if (mode === 'play' && !st.over) { if (no === 0 && !day) guide(); else if (!hist.length) tell('Goal: get all ' + acts.size + ' travelers home in ' + lv.f.length + ' flights.', 3); $('live').textContent = (hist.length || no === 0 && !day ? '' : toast.s + ' ') + status(); } }
+function showSay() { $('say').hidden = !say.length; if (say.length) { $('live').textContent = $('sayT').textContent = say[0].text || say[0]; $('sayB').textContent = say.length > 1 ? 'Next' : 'Got it'; } else if (mode === 'play' && !st.over) { if (no === 0 && !day) guide(); else if (!hist.length) tell(lifted ? 'Tailwind: +' + lifted + (lifted > 1 ? ' lives. ' : ' life. ') + 'Get all ' + acts.size + ' home.' : 'Goal: get all ' + acts.size + ' travelers home in ' + lv.f.length + ' flights.', 3); $('live').textContent = (hist.length || no === 0 && !day ? '' : toast.s + ' ') + status(); } }
 const nextSay = () => { say.shift(); Sound.play('tap'); showSay(); };
 function guide() { const r = V.solve(st); hint = r && r[0] || null; }
 function buttons() {
   const p = mode === 'play' && !busy && st && !st.over; document.body.classList.toggle('fly', mode === 'play' && busy); $('bUndo').disabled = !(mode === 'play' && st && hist.length && (busy ? st.over !== 'win' : !st.over)); $('bHint').disabled = !p; $('bHorn').disabled = !p;
+  for (const k in HELP) { const b = $(k === 'door' ? 'bDoor' : 'bSeat'), n = have(k); b.hidden = !!day || !(D.seen.help || n); b.disabled = !p; b.classList.toggle('none', !n); b.querySelector('b').textContent = n; b.setAttribute('aria-label', (k === 'door' ? 'Side door' : 'Extra seat') + ', ' + n + ' left'); }
   $('bHorn').style.animation = p && (hint && hint.h || !V.moves(st).length) ? 'bob .7s ease-in-out infinite' : '';
 }
 function tell(s, d) { toast = { s, t: d || 2.2 }; $('live').textContent = s; }
 
+function help(k) {
+  if (mode !== 'play' || busy || st.over || day) return; if (say.length) return nextSay(); const m = k === 'door' ? { o: 1 } : { s: 1 };
+  if (!have(k)) { Sound.play('no'); return tell('Crates and the weekly charter give you more of these.', 3); }
+  const r = V.play(st, m); if (r.why) { Sound.play('no'); return tell(r.why === 'open' ? 'The side door is already open.' : 'This plane has no room for another seat.'); }
+  D.items[k]--; hist.push(st); path.push(m); st = r.s; st.row = hist[hist.length - 1].row; hint = null; F.f = V.ferry(st); shown = V.spare(st); Sound.play('full'); buzz(14); place(.25); mood(); burst(200, Y.sea - 70, k === 'door' ? '#22B07A' : '#FFC425', 14);
+  tell(k === 'door' ? 'Side door open! Everyone can jump on this flight.' : 'One more seat on this plane.', 2.6); store(); buttons();
+}
 function act(m) {
   if (mode !== 'play' || busy || st.over) return;
   if (say.length) return nextSay();
@@ -234,7 +262,7 @@ function act(m) {
   store(); buttons();
 }
 /* Perfect flights in a row, carried on the state so undo and resume keep it right */
-function streakUp(r) { const c = r.ev.trip, s = r.s; if (c) { s.row = !c.back.length && (V.weight(c.deck) === c.f.cap || s.over === 'win') ? (s.row || 0) + 1 : 0; best('row', s.row); } return s; }
+function streakUp(r) { const c = r.ev.trip, s = r.s; if (c) { s.row = !c.back.length && (V.perfect(c) || s.over === 'win') ? (s.row || 0) + 1 : 0; best('row', s.row); } return s; }
 /* No one can board: either leave with empty seats, or that would already lose the level */
 const stranded = () => tell(V.spare(st) < V.free(st) ? 'Nobody can board, and leaving now loses. Undo a move.' : 'Nobody else can board. Take off now.', 3.2);
 /* For screen readers: where things stand and who is at the front of each line */
@@ -254,7 +282,7 @@ async function trip(ev, old) {
   const cats = lv.q.map((q, i) => V.locked(old, i));
   await wait(ev.board ? .55 + (ev.board.length - 1) * .12 : [...acts.values()].some(a => a.busy) ? .55 : .1); if (!ok()) return;
   for (const p of t.back) acts.get(p.id).mood = 'sad';
-  F.door = 1; Sound.play('takeoff'); tw(F, { spin: 1 }, .3); if (V.weight(t.deck) === f.cap && !t.back.length) Sound.play('full');
+  F.door = 1; Sound.play('takeoff'); tw(F, { spin: 1 }, .3); if (V.perfect(t)) Sound.play('full');
   await wait(.3); if (!ok()) return;
   isles = t.stops.map((s, i) => ({ c: s.c, x: scr + 176 + D0 * (i + 1), n: 0 })); F.trip = t; F.at = -1;
   tw(F, { tilt: -.1 }, .25).then(() => ok() && tw(F, { tilt: 0 }, .5)); tw(F, { alt: 1 }, .75, 'io'); camSet(1, .7);
@@ -293,8 +321,8 @@ async function trip(ev, old) {
 }
 /* Out of the door, chute open, down to the island */
 async function jump(a, isle, n) {
-  if (!a) return; const my = gen; a.mood = 'happy'; a.walk = 1; await tw(a, { x: -136 }, .12, 'in'); if (my !== gen) return;
-  const P = planePos(), k = isle.n++; a.x = P.x - 140 * P.s + scr; a.y = P.y - 35 * P.s; a.sp = 'world'; a.walk = 0; a.ch = 0; a.sc = P.s; Sound.play('off', n);
+  if (!a) return; const my = gen; a.mood = 'happy'; a.walk = 1; const out = F.trip && F.trip.f.o ? a.x : -140; if (out === -140) await tw(a, { x: -136 }, .12, 'in'); if (my !== gen) return; // through the side door they jump right from their seat
+  const P = planePos(), k = isle.n++; a.x = P.x + out * P.s + scr; a.y = P.y - 35 * P.s; a.sp = 'world'; a.walk = 0; a.ch = 0; a.sc = P.s; Sound.play('off', n);
   wait(.1).then(() => my === gen && tw(a, { ch: 1 }, .25, 'back')); const x = isle.x - 52 + (k % 6) * 21;
   await tw(a, { x, y: Y.isl + 2 - (k % 2) * 5, sc: .72 }, RM ? .4 : 1.05, 'drop'); if (my !== gen) return;
   homeN++; a.sq = 1; tw(a, { sq: 0 }, .3, 'out'); tw(a, { ch: 0 }, .22, 'in'); Sound.play('land', n); burst(x - scr, a.y - 24, A.STOPS[a.p.c].c, 7);
@@ -303,7 +331,7 @@ function loseLives(n) { const s = Math.max(0, shown); for (let i = 0; i < n; i++
 /* Rewinds k moves. Cuts a flight short if one is playing. */
 function rewind(k) {
   if (mode !== 'play' || !hist.length || k < 1 || st.over === 'win') return; const o = st, cut = !!(busy || F.trip); gen++;
-  note('u'); if (since === null) since = T; while (k-- && hist.length) { st = hist.pop(); path.pop(); }
+  note('u'); if (since === null) since = T; while (k-- && hist.length) { st = hist.pop(); const m = path.pop(); if (m.s) give('seat', 1); if (m.o) give('door', 1); } // an undone helper goes back in the box
   const old = tws; tws = []; for (const t of old) t.res(); hint = null; say = []; $('say').hidden = true; toast = null; catGo = []; isles = []; busy = false; spd = 1; cam = 0; cx.v = 0;
   for (const a of acts.values()) Object.assign(a, { busy: 0, sc: 1, sq: 0, walk: 0, z: 0, hop: 0, sh: 0, note: 0, ch: 0 });
   Object.assign(F, { f: V.ferry(st), full: V.weight(st.deck), door: 0, dy: 0, x: 0, trip: null, pos: null, at: -1, alt: 0, spin: .15, tilt: 0 }); shown = V.spare(st); homeN = st.home; undone = true; Sound.play('undo');
@@ -331,8 +359,12 @@ const lossKey = () => day || no;
 function award() {
   const sp = V.spare(V.start(lv)), all = lv.q.flat(); let n = st.waste === 0 ? 3 : st.waste <= Math.ceil(sp / 2) ? 2 : 1; if (hinted) n = Math.min(2, n); won = n; lastPath = path.slice();
   gain = { stars: Math.max(0, n - ((day ? D.daily[day] : D.stars[no]) || 0)), t0: total(), done: [] }; bump('home', all.length); bump('clock', all.filter(p => p.d).length); if (!undone && !day && no > 4) bump('clean');
-  bump('cats', lv.cat.filter(k => k && k < st.f).length); let s = V.start(lv); for (const m of path) { const r = V.play(s, m), t = r.ev.trip; s = r.s; if (t && t.f.t === 'C' && !t.back.length && (V.weight(t.deck) === t.f.cap || s.over === 'win')) bump('cargo'); }
-  if (day) { D.daily[day] = Math.max(D.daily[day] || 0, n); best('streak', streak()); } else { D.stars[no] = Math.max(D.stars[no] || 0, n); D.open = Math.max(D.open, no + 2); } delete losses[lossKey()];
+  bump('cats', lv.cat.filter(k => k && k < st.f).length); let s = V.start(lv); for (const m of path) { const r = V.play(s, m), t = r.ev.trip; s = r.s; if (t && t.f.t === 'C' && !t.back.length && (V.perfect(t) || s.over === 'win')) bump('cargo'); }
+  const first = day && !D.daily[day]; if (day) { D.daily[day] = Math.max(D.daily[day] || 0, n); best('streak', streak()); } else { D.stars[no] = Math.max(D.stars[no] || 0, n); D.open = Math.max(D.open, no + 2); } delete losses[lossKey()];
+  if (!day) D.wind++;
+  gain.open = []; if (!day) while (Object.keys(D.stars).length >= (D.crates + 1) * CRATE) { const o = crate(D.crates++); for (const k in o) give(k, o[k]); gain.open.push('Crate opened: ' + gifts(o)); }
+  if (first) { give('door', 1); gain.open.push('Daily gift: ' + gifts({ door: 1 })); }
+  { const w = charter(); let perfect = 0, s = V.start(lv); for (const m of path) { const r = V.play(s, m), t = r.ev.trip; s = r.s; if (t && !t.back.length && (V.perfect(t) || s.over === 'win')) perfect++; } D.week.n += w.flights ? perfect : all.filter(p => p.c === w.c).length; if (!D.week.got && D.week.n >= w.goal) { D.week.got = 1; for (const k in w.prize) give(k, w.prize[k]); gain.open.push('Weekly charter done: ' + gifts(w.prize)); } }
   stamps = []; for (const p of all) { const c = A.STOPS[p.c].id, t0 = tier(c); D.city[c] = (D.city[c] || 0) + 1; if (tier(c) > t0) stamps.push(c); }
   for (const m of MISSIONS) if (!D.done[m.id] && m.val() >= m.goal) { D.done[m.id] = 1; gain.done.push(m); }
 }
@@ -340,7 +372,8 @@ function finish() {
   const win = st.over === 'win', my = gen; note(win ? 'w' : 'l'); clockOut(); save(); if (win) { Sound.play('win'); for (let i = 0; i < 5; i++) setTimeout(() => my === gen && confetti(), i * 220); } else { losses[lossKey()] = (losses[lossKey()] || 0) + 1; Sound.play('lose'); }
   setTimeout(() => my === gen && endCard(win, win ? won : 0), win ? 950 : 500);
 }
-function streak() { let n = 0; const d = new Date(); if (!D.daily[dayKey(d)]) d.setDate(d.getDate() - 1); while (D.daily[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); } return n; }
+/* Days played in a row. One missed day in seven is forgiven: a streak should reward coming back, not punish a busy day. */
+function streak() { let n = 0, since = 7; const d = new Date(), back = () => d.setDate(d.getDate() - 1), on = () => D.daily[dayKey(d)]; if (!on()) back(); for (;;) { if (on()) { n++; since++; back(); continue; } if (since < 7) return n; back(); if (!on()) return n; since = 0; } }
 function endCard(win, n) {
   const back = lv.q.flat().length - st.home, A1 = $('eA'), B = $('eB'), C = $('eC'), skin = win && A.SKINS.find((s, i) => i && s.need <= total() && !D.seen['f' + i]);
   if (win) {
@@ -353,14 +386,16 @@ function endCard(win, n) {
     $('eP').textContent = s; const more = !day, np = nextPlane(), rows = [];
     rows.push(gain.stars ? `<li>${STAR}<span>+${gain.stars} ${gain.stars > 1 ? 'stars' : 'star'}</span></li>` : `<li class="dim">${STAR}<span>No new stars. Your best stays.</span></li>`);
     for (const m of gain.done) rows.push(`<li>${STAR}<span>Mission done: ${m.name}, +3 stars</span></li>`);
+    for (const t of gain.open) rows.push(`<li>${BOX}<span>${t}</span></li>`);
+    { const w = charter(), c = Object.keys(D.stars).length % CRATE, cell = (name, v, max) => `<div><b>${name}</b><small>${v}</small><i><u style="width:${Math.min(100, max * 100)}%"></u></i></div>`; if (!day) rows.push('<li class="chips">' + cell('Tailwind', D.wind >= 5 ? '+2 lives' : D.wind >= 3 ? '+1 life' : D.wind + ' of 3 wins', D.wind / (D.wind < 3 ? 3 : 5)) + cell('Next crate', c + ' of ' + CRATE + ' levels', c / CRATE) + cell('This week', D.week.got ? 'Done' : D.week.n + ' of ' + w.goal, D.week.got ? 1 : D.week.n / w.goal) + '</li>'); }
     if (np) { const from = Math.max(0, ...A.SKINS.filter(k => k.need < np.need).map(k => k.need)), pc = v => Math.max(0, Math.min(100, (v - from) / (np.need - from) * 100)); rows.push(`<li class="np"><canvas width="240" height="130"></canvas><span>${np.need - total()} more ${np.need - total() > 1 ? 'stars' : 'star'} for ${np.name}<i><u style="width:${pc(gain.t0)}%" data-w="${pc(total())}"></u></i></span></li>`); }
-    $('eGain').innerHTML = rows.join(''); $('eGain').hidden = false; const pc = $('eGain').querySelector('canvas'); if (pc) { const x = pc.getContext('2d'); x.scale(.6, .6); x.translate(200, 190); A.plane(x, { t: 'N', cap: 5 }, np, A.THEMES[0], 1, { full: 0 }); } const u = $('eGain').querySelector('u'); if (u) setTimeout(() => u.style.width = u.dataset.w + '%', 500);
+    $('eGain').innerHTML = rows.join(''); $('eGain').hidden = false; const pc = $('eGain').querySelector('canvas'); if (pc) { const x = pc.getContext('2d'); x.scale(.6, .6); x.translate(200, 190); A.plane(x, { t: 'N', cap: 5 }, np, A.THEMES[0], 1, { full: 0 }); } const u = $('eGain').querySelector('.np u'); if (u) setTimeout(() => u.style.width = u.dataset.w + '%', 500);
     $('eS').hidden = !day; A1.textContent = more ? 'Next level' : 'Home'; A1.onclick = () => { shut(); more ? begin(no + 1) : title(); };
     B.textContent = 'Play again'; B.onclick = () => { shut(); begin(no, day); }; C.textContent = skin ? 'Hangar' : stamps.length ? 'Passport' : 'Levels'; C.onclick = () => { const s = stamps.length; shut(); title(); skin ? openFleet() : s ? openPass() : openMap(); };
   } else {
     $('eGain').hidden = $('eS').hidden = true; $('eStars').innerHTML = '<canvas width="240" height="240"></canvas>'; const c = $('eStars').firstChild.getContext('2d'); c.translate(125, 214); c.scale(3, 3); A.gull(c, 1); const early = st.f < lv.f.length;
     $('eT').textContent = st.late ? 'Missed connection' : early ? 'Not enough seats' : 'Left behind'; const who = back + (back > 1 ? ' travelers' : ' traveler'), k = rescue();
-    $('eP').textContent = (st.late ? 'A traveler with a clock ran out of flights.' : early ? 'The seats left can’t fit the ' + who + ' still waiting.' : who + ' missed the last plane.') + (k > 1 ? ' It went wrong ' + k + ' moves ago.' : '');
+    $('eP').textContent = (st.late ? 'A traveler with a clock ran out of flights.' : early ? 'The seats left can’t fit the ' + who + ' still waiting.' : who + ' missed the last plane.') + (k > 1 ? ' It went wrong ' + k + ' moves ago.' : '') + (!day && D.wind > 1 ? ' Go back and win to keep your ' + D.wind + '-win tailwind.' : '');
     A1.textContent = k > 1 ? 'Go back to that move' : 'Undo'; A1.onclick = () => { shut(); rewind(k); }; B.textContent = 'Restart'; B.onclick = () => { shut(); begin(no, day); };
     const skip = !day && losses[no] >= 3; C.textContent = skip ? 'Skip level' : 'Levels'; C.onclick = () => { shut(); if (skip) { D.open = Math.max(D.open, no + 2); save(); begin(no + 1); } else { title(); openMap(); } };
   }
@@ -413,6 +448,8 @@ const SCENES = [
   ['Last in, first out', 'There is one door, at the tail. Whoever boarded last jumps first. So board the last city on the route first.', x => { at(x, 170, 128, .8, g => { const f = { t: 'N', cap: 5, route: [0, 1, 2] }, d = [{ c: 2, id: 4, w: 1 }, { c: 1, id: 2, w: 1 }, { c: 0, id: 3, w: 1 }], X = A.deckX(f, d); A.plane(g, f, A.SKINS[0], A.THEMES[0], 1, { full: 3, gear: 0, inside: () => d.forEach((p, i) => { g.save(); g.translate(X[i], -35); A.person(g, p, { t: 1 }); g.restore(); el(g, X[i] - 13, -92, 9, 9, '#16294D'); g.fillStyle = '#fff'; g.font = "12px 'Paytone One'"; g.textAlign = 'center'; g.fillText(3 - i, X[i] - 13, -87.8); }) }); }); }],
   ['Watch the badges', 'A green tick means they can jump. A red mark means someone blocks them. Tap anyone on board to let them step off again.', x => { [[95, 0, ''], [225, 1, 'sad']].forEach(([px, bad, mood]) => at(x, px, 128, 1.55, g => { A.person(g, { c: bad ? 2 : 0, id: 3, w: 1 }, { t: 1, mood }); el(g, -15, -52, 9, 9, '#fff'); el(g, -15, -52, 7.4, 7.4, bad ? '#EE4B42' : '#22B07A'); if (bad) { rr(g, -16.1, -56.4, 2.2, 5.4, 1, '#fff'); el(g, -15, -48.6, 1.3, 1.3, '#fff'); } else line(g, [-18.4, -52, -16, -49.2, -11.4, -54.6], 2.2, '#fff'); })); }],
   ['Lives', 'A stuck traveler flies back and costs a life. So does every empty seat when you take off early. Run out and someone stays behind.', x => { for (let i = 0; i < 3; i++) at(x, 105 + i * 56, 84, 2.6, g => { if (i === 2) g.globalAlpha = .28; A.life(g, 0, 0, 8); }); }],
+  ['Helpers', 'Every five new levels open a crate. Side door: everyone can jump on that flight, whatever the order. Extra seat: one more seat on that plane.', x => { for (const [px, c, id] of [[95, 4, 3], [225, 1, 4]]) at(x, px, 150, 1.05, g => { A.chute(g, c, 1, 1, id); A.person(g, { c, id, w: 1 }, { t: 1, mood: 'happy', shadow: 0 }); }); at(x, 160, 128, 1, g => { rr(g, -26, -34, 52, 34, 3, '#C98A4B'); rr(g, -30, -44, 60, 13, 3, '#E2A868'); rr(g, -6, -44, 12, 44, 0, '#EE4B42'); }); }],
+  ['Tailwind', 'Win three levels in a row and the next one gives you an extra life. Win five and you get two. Leaving a lost level ends it.', x => { at(x, 190, 122, .62, g => A.plane(g, { t: 'N', cap: 5 }, A.SKINS[0], A.THEMES[0], 1, { full: 0, gear: 0 })); for (const [a, b, l] of [[18, 52, 44], [8, 74, 40], [22, 96, 36]]) line(x, [a, b, a + l, b], 5, '#fff'); }],
   ['What you earn', 'Three stars: nobody flies back and no hints. Stars unlock new planes. Travelers fill your passport with stamps, and missions pay extra stars.', x => { at(x, 215, 122, .62, g => A.plane(g, { t: 'N', cap: 4 }, A.SKINS[3], A.THEMES[0], 1, { full: 0 })); at(x, 55, 88, 1, g => A.stamp(g, 1, 38, 3)); }]
 ];
 function openHow() {
@@ -423,18 +460,20 @@ function openHow() {
 $('tHow').onclick = $('sHow').onclick = () => { Sound.play('tap'); openHow(); };
 $('tPass').onclick = () => { Sound.play('tap'); openPass(); };
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => { Sound.play('tap'); b.closest('dialog').close(); };
-for (const [i, k] of [['sSnd', 's'], ['sMus', 'm'], ['sFast', 'fast'], ['sHap', 'hap']]) { $(i).checked = D[k]; $(i).onchange = e => { D[k] = e.target.checked; save(); if (k === 's' || k === 'm') Sound.set(k, D[k]); }; } Sound.on.s = D.s; Sound.on.m = D.m;
+for (const [i, k] of [['sSnd', 's'], ['sMus', 'm'], ['sFast', 'fast'], ['sHap', 'hap'], ['sRem', 'remind']]) { $(i).checked = D[k]; $(i).onchange = e => { D[k] = e.target.checked; save(); if (k === 's' || k === 'm') Sound.set(k, D[k]); if (k === 'remind') Native.remind(D.remind, true).then(ok => { if (!ok) { D.remind = e.target.checked = false; save(); } }); }; }
+if (D.remind && window.Native) Native.remind(true); // move the reminders on: someone who played today hears nothing until tomorrow Sound.on.s = D.s; Sound.on.m = D.m;
 let sure = 0; // time of the first tap; a double tap is one tap
 $('sWipe').onclick = () => { if (sure && Date.now() - sure < 600) return; if (!sure) { sure = Date.now(); $('sWipe').textContent = 'Tap again to erase everything'; setTimeout(() => { sure = 0; $('sWipe').textContent = 'Reset progress'; }, 3500); return; } try { localStorage.removeItem(KEY); } catch (e) {} D = { ...FRESH(), s: D.s, m: D.m, hap: D.hap, fast: D.fast }; save(); shut(); sure = 0; $('sWipe').textContent = 'Reset progress'; title(); };
 $('sRe').onclick = () => { shut(); begin(no, day); };
-$('tSet').onclick = $('bSet').onclick = e => { $('sRe').hidden = mode !== 'play'; $('sBack').hidden = !Shop.on; $('sRep').hidden = !D.pt; Sound.play('tap'); $('set').showModal(); }; $('bMap').onclick = () => { Sound.play('tap'); title(); openMap(); };
-$('bUndo').onclick = undo; $('bHint').onclick = askHint; $('bHorn').onclick = () => act({ h: 1 }); $('sayB').onclick = nextSay;
+$('tSet').onclick = $('bSet').onclick = e => { $('sRe').hidden = mode !== 'play'; $('sBack').hidden = !Shop.on; $('sRep').hidden = !D.pt; $('sRem').closest('label').hidden = !(window.Native && Native.reminders); Sound.play('tap'); $('set').showModal(); }; $('bMap').onclick = () => { Sound.play('tap'); title(); openMap(); };
+$('bDoor').onclick = () => help('door'); $('bSeat').onclick = () => help('seat'); $('bUndo').onclick = undo; $('bHint').onclick = askHint; $('bHorn').onclick = () => act({ h: 1 }); $('sayB').onclick = nextSay;
 $('tPlay').onclick = () => { Sound.wake(); Sound.play('takeoff'); const c = D.cur; if (c && !c.day && c.v === LV) return begin(c.n, null, c); let n = D.open - 1; for (let i = 0; i < D.open; i++) if (!D.stars[i]) { n = i; break; } begin(n); };
 function openDaily() {
   Sound.play('tap'); const now = new Date(), d = dayKey(now), c = D.curD, got = D.daily[d] || 0, mid = c && c.day === d && c.v === LV && c.path.length, n = streak(), L = (x, o) => x.toLocaleDateString('en-US', o);
   $('dDate').textContent = L(now, { day: 'numeric', month: 'long', weekday: 'long' });
   $('dWeek').innerHTML = Array.from({ length: 7 }, (_, i) => { const x = new Date(now); x.setDate(x.getDate() - 6 + i); const s = D.daily[dayKey(x)]; return `<li class="${s ? 'ok ' : ''}${i === 6 ? 'now' : ''}" aria-label="${L(x, { weekday: 'long' })}: ${s ? s + ' stars' : 'not played'}"><i>${STAR}</i>${i === 6 ? 'Today' : L(x, { weekday: 'short' })}</li>`; }).join('');
   $('dInfo').textContent = got ? `You earned ${got} ${got > 1 ? 'stars' : 'star'} today.` + (n > 1 ? ` ${n} days in a row!` : ' See you tomorrow.') : n ? `You’re on a ${n}-day streak. Keep it going!` : 'Fly every day to build a streak.';
+  { const w = charter(), v = Math.min(w.goal, D.week.n); $('wText').textContent = w.text; $('wBar').style.width = v / w.goal * 100 + '%'; $('wInfo').textContent = D.week.got ? 'Done! A new one starts on Monday.' : v + ' of ' + w.goal + '. ' + (w.left > 1 ? w.left + ' days left.' : 'Last day.') + ' Prize: ' + gifts(w.prize) + '.'; }
   $('dGo').textContent = mid ? 'Continue' : got ? 'Play again' : 'Board now'; $('dGo').onclick = () => { shut(); if (d !== today()) return openDaily(); /* left open past midnight */ Sound.play('takeoff'); begin(0, d, mid ? c : null); }; $('daily').showModal(); $('dGo').focus();
 }
 $('tDaily').onclick = openDaily; $('tMap').onclick = () => { Sound.play('tap'); openMap(); }; $('tFleet').onclick = () => { Sound.play('tap'); openFleet(); };
@@ -452,7 +491,7 @@ cv.addEventListener('pointerdown', e => { if (e.button) return; if (busy) { spd 
 /* Tap anything on the board that isn't a move and it explains itself */
 function what(e) {
   if (mode !== 'play') return; const y = e.clientY / K, x = e.clientX / K + X0, c = V.ferry(st) && V.ferry(st).t === 'C', B = pill();
-  if (y > Y.route - 16 && y < Y.route + 62) return c ? 'Cargo plane: whoever boards first jumps first.' : 'The plane visits these cities from left to right.';
+  if (y > Y.route - 16 && y < Y.route + 62) return V.ferry(st) && V.ferry(st).o ? 'The side door is open: everyone can jump on this flight.' : c ? 'Cargo plane: whoever boards first jumps first.' : 'The plane visits these cities from left to right.';
   if (y > Y.strip - 2 && y < Y.strip + 48 && st.f < lv.f.length - 1) return 'Coming up: seats and route of the next planes.';
   if (y > Y.quay && y < Y.quay + 38 && x > B.x - 12 && x < B.x + B.w + 12) return B.has && x < B.x + B.a + 10 ? 'You lose a life for every seat that is wasted.' : homeN + ' of ' + acts.size + ' travelers are home. Bring them all.';
   if (y > Y.bench - 40 && y < Y.bench + 12) return 'Travelers who fly back wait here. Tap to board them.';
@@ -547,7 +586,7 @@ function gate(t, sl) { // where the travelers wait
   if (cam > .01) { g.globalAlpha = cam * .34; g.fillStyle = '#121640'; g.fillRect(X0, Y.quay + 4, X1 - X0, h); g.globalAlpha = 1; } for (const a of ls) if (a.busy) person(a, a.x, a.y, 1); g.restore();
 }
 function panels() {
-  const rest = lv.f.slice(st.f + (busy && F.f !== V.ferry(st) ? 0 : 1)), K0 = skin(), wd = rest.map(f => Math.max(60, f.route.length * 14 + 10)), sum = wd.reduce((a, b) => a + b + 5, 0) - 5 + 42;
+  const rest = st.lv.f.slice(st.f + (busy && F.f !== V.ferry(st) ? 0 : 1)), K0 = skin(), wd = rest.map(f => Math.max(60, f.route.length * 14 + 10)), sum = wd.reduce((a, b) => a + b + 5, 0) - 5 + 42;
   g.textAlign = 'left'; if (rest.length) {
     const z = Math.min(1, 392 / sum); g.save(); g.translate(200 - sum * z / 2, Y.strip); g.scale(z, z); g.fillStyle = '#fff'; g.font = '800 14px Nunito'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(20,25,60,.45)'; g.lineJoin = 'round'; g.strokeText('Next', 0, 28); g.fillText('Next', 0, 28); let x = 42;
     rest.forEach((f, i) => { rr(g, x, 0, wd[i], 46, 11, 'rgba(255,255,255,.94)'); g.save(); g.translate(x + wd[i] / 2 - 9, 21); g.scale(.86, .86); A.miniPlane(g, f, K0); g.restore(); g.fillStyle = '#16294D'; g.font = "15px 'Paytone One'"; g.fillText(f.cap, x + wd[i] / 2 + 13, 22); f.route.forEach((c, k) => { const q = x + wd[i] / 2 + (k - (f.route.length - 1) / 2) * 14; el(g, q, 36, 6.3, 6.3, A.STOPS[c].c); A.glyph(g, c, q, 36, 4.7, A.STOPS[c].k); }); x += wd[i] + 5; }); g.restore();
@@ -555,7 +594,7 @@ function panels() {
   const f = F.trip ? F.trip.f : V.ferry(st) || F.f; if (!f) return; const n = f.route.length, w = n * 74 + 14, x0 = 200 - w / 2, y = Y.route, car = f.t === 'C';
   rr(g, x0, y + 3, w, 60, 17, 'rgba(20,25,60,.2)'); rr(g, x0, y, w, 60, 17, 'rgba(255,255,255,.95)');
   f.route.forEach((c, i) => { const x = x0 + 44 + i * 74, on = F.trip && F.at === i, past = F.trip && i < F.at; if (i) { line(g, [x - 47, y + 25, x - 27, y + 25], 2.6, '#A9B4C8'); poly(g, [x - 30, y + 20, x - 23, y + 25, x - 30, y + 30], '#A9B4C8'); } g.globalAlpha = past ? .4 : 1; const s = on ? 1.2 + Math.sin(T * 9) * .06 : 1; A.disc(g, c, x, y + 25, 14.5 * s); g.fillStyle = '#1B2340'; g.font = '800 13px Nunito'; g.textAlign = 'center'; g.fillText(A.STOPS[c].name, x, y + 54); g.globalAlpha = 1; });
-  g.font = '800 13px Nunito'; const s = car ? 'First in, first out' : 'Last in, first out', tw2 = g.measureText(s).width + 22; rr(g, 200 - tw2 / 2, y - 14, tw2, 21, 10.5, car ? '#FF9F2E' : '#16294D'); g.fillStyle = car ? '#3A2300' : '#fff'; g.fillText(s, 200, y + 1);
+  g.font = '800 13px Nunito'; const s = f.o ? 'Side door: everyone can jump' : car ? 'First in, first out' : 'Last in, first out', tw2 = g.measureText(s).width + 22; rr(g, 200 - tw2 / 2, y - 14, tw2, 21, 10.5, f.o ? '#22B07A' : car ? '#FF9F2E' : '#16294D'); g.fillStyle = car && !f.o ? '#3A2300' : '#fff'; g.fillText(s, 200, y + 1);
 }
 function attract(raw) { // title screen: the plane never lands and someone is always jumping
   scr += raw * (RM ? 0 : 62); for (const p of isles) if (p.x - scr < X0 - 160) p.x += isles.length * 250; while (isles.length * 250 < X1 - X0 + 500) isles.push({ c: isles.length % 5, x: Math.max(...isles.map(p => p.x)) + 250, n: 0 });

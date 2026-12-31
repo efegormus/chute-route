@@ -205,7 +205,7 @@ function plane(g, f, K, th, t, o) {
   wheel(g, 128, gear, 7.5); wheel(g, -34, gear, 9.5); wheel(g, 30, gear, 9.5); prop(g, 189, -62, 30, t, spin);
   fuselage(g); g.fillStyle = K.hull; g.fill(); g.save(); fuselage(g); g.clip(); if (K.deco !== 'shark') { g.fillStyle = K.sh; g.fillRect(-200, -46, 400, 30); } deco(g, K, t); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(-200, -104, 400, 5); g.restore();
   // cabin
-  const x0 = s.x0 - 6, w = s.x1 - s.x0 + 12; cabin(g, x0, w, f, s, night, i => i >= f.cap - full, ['#FFE9C9', '#F4CF9E'], ['#FFD98E', '#D9964E'], '#4C7FC0', '#A9C6EA'); if (o.inside) o.inside(s); sill(g, x0, w, K);
+  const x0 = s.x0 - 6, w = s.x1 - s.x0 + 12; cabin(g, x0, w, f, s, night, i => i >= f.cap - full, ['#FFE9C9', '#F4CF9E'], ['#FFD98E', '#D9964E'], '#4C7FC0', '#A9C6EA'); if (o.inside) o.inside(s); sill(g, x0, w, K, f.o);
   for (let x = s.x1 + 20; x < 124; x += 26) { el(g, x, -66, 9.4, 10.4, K.band); el(g, x, -66, 6.8, 7.8, night ? '#FFD469' : '#A6E1F4'); el(g, x - 2, -69, 2, 2.4, 'rgba(255,255,255,.75)'); }
   // wing + engine
   g.beginPath(); g.moveTo(-30, -34); g.lineTo(54, -34); g.quadraticCurveTo(62, -32, 58, -26); g.lineTo(26, -5); g.quadraticCurveTo(20, -2, 10, -2); g.lineTo(-46, -2); g.quadraticCurveTo(-56, -3, -52, -9); g.closePath(); g.fillStyle = K.fun; g.fill(); g.save(); g.clip(); g.fillStyle = 'rgba(20,10,50,.16)'; g.fillRect(-60, -10, 130, 12); g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(-60, -34, 130, 3.4); g.restore();
@@ -215,14 +215,14 @@ function cabin(g, x, w, f, s, night, used, day, dusk, seat, seatOff) {
   rr(g, x, -96, w, 62, 13, '#2D3B5C'); g.save(); rr(g, x + 2.5, -93.5, w - 5, 60, 11); g.clip(); g.fillStyle = grad(g, -94, -36, night ? dusk : day); g.fillRect(x, -96, w, 64);
   for (let i = 0; i < f.cap; i++) { const a = s.x0 + i * s.pitch; rr(g, a + 5, -66, s.pitch - 10, 40, 8, used(i) ? seat : seatOff); rr(g, a + 8, -64, s.pitch - 16, 7, 3.5, 'rgba(255,255,255,.4)'); if (i) line(g, [a, -96, a, -30], 1.4, 'rgba(60,50,90,.14)'); } g.fillStyle = 'rgba(40,30,70,.14)'; g.fillRect(x, -96, w, 8); g.restore();
 }
-function sill(g, x, w, K) { rr(g, x + 2, -40, w - 4, 8, 3, K.hull); rr(g, x - 1, -37, w + 2, 5, 2.5, K.band); }
+function sill(g, x, w, K, open) { if (open) { g.lineWidth = 5; g.strokeStyle = '#22B07A'; g.beginPath(); g.roundRect(x - 1, -97, w + 2, 64, 13); g.stroke(); } rr(g, x + 2, -40, w - 4, 8, 3, K.hull); rr(g, x - 1, -37, w + 2, 5, 2.5, K.band); }
 function door(g, x, night, k) { rr(g, x - 11, -94, 22, 62, [9, 9, 3, 3], '#26304C'); rr(g, x - 8.4, -91, 16.8, 58, [7, 7, 0, 0], night ? '#FFD98A' : '#FFF0CE'); if (k) { rr(g, x - 8.4, -91, 16.8, 58, [7, 7, 0, 0], '#EE4B42'); el(g, x, -76, 4, 5, '#A6E1F4'); el(g, x - 5, -58, 1.6, 1.6, '#FFF0CE'); } }
 function cargo(g, f, K, th, t, o, s, night, gear, spin) { // cargo plane: in through the nose, out through the tail
   const H = '#FF9F2E', D = '#DB7710', N = '#23324F';
   poly(g, [-150, -100, -166, -164, -190, -164, -192, -98], H); poly(g, [-178, -164, -190, -164, -192, -98, -184, -98], D); rr(g, -206, -170, 54, 8, 4, N); wheel(g, 124, gear, 9); for (const x of [-44, -18, 8]) wheel(g, x, gear, 9.5);
   const B = () => { g.beginPath(); g.moveTo(-150, -20); g.lineTo(120, -20); g.bezierCurveTo(166, -22, 186, -44, 186, -62); g.bezierCurveTo(184, -92, 150, -108, 112, -108); g.lineTo(-160, -108); g.quadraticCurveTo(-196, -108, -200, -100); g.closePath(); };
   B(); g.fillStyle = H; g.fill(); g.save(); B(); g.clip(); g.fillStyle = D; g.fillRect(-205, -34, 400, 20); g.fillStyle = '#FFC572'; g.fillRect(-205, -108, 400, 6); g.restore();
-  const x0 = s.x0 - 6, w = s.x1 - s.x0 + 12; cabin(g, x0, w, f, s, night, i => i < (o.full || 0), ['#F4F7FB', '#D6DFEA'], ['#8D92C6', '#6A6FA8'], '#8796AB', '#C6D0DD'); if (o.inside) o.inside(s); sill(g, x0, w, { hull: H, band: N });
+  const x0 = s.x0 - 6, w = s.x1 - s.x0 + 12; cabin(g, x0, w, f, s, night, i => i < (o.full || 0), ['#F4F7FB', '#D6DFEA'], ['#8D92C6', '#6A6FA8'], '#8796AB', '#C6D0DD'); if (o.inside) o.inside(s); sill(g, x0, w, { hull: H, band: N }, f.o);
   // moving arrows point to the exit
   for (let i = 0; i < 7; i++) { const x = 112 - i * 40 - (o.idle ? t * 24 % 40 : 0); if (x > -140 && x < 112) { g.globalAlpha = Math.min(1, (126 - Math.abs(x + 14)) / 26); line(g, [x + 5, -31, x - 2, -26, x + 5, -21], 3.6, '#fff'); g.globalAlpha = 1; } }
   // high wing
