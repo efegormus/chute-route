@@ -1,8 +1,12 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
-import '../www/engine.js';
+import '../www/engine.js'; import { fisher, difference, needed } from '../tools/abtest.mjs';
 const V = globalThis.Engine; globalThis.window = {}; (0, eval)(fs.readFileSync(new URL('../www/levels.js', import.meta.url), 'utf8'));
 const unpack = r => { let id = 1; return { q: r.q.map(a => a.split(' ').map(x => { const m = /^(\d)(b?)(u?)(e\d+)?(?:t(\d))?$/.exec(x); assert.ok(m, 'bad token ' + x); return { id: id++, c: +m[1], w: m[2] ? 2 : 1, u: m[3] ? 1 : 0, l: m[4], d: +m[5] || 0 }; })), f: r.f.map(x => ({ t: x[0], cap: +x[1], route: [...x.slice(3)].map(Number) })), cat: r.cat || r.q.map(() => 0) }; };
 const p = (c, more) => ({ id: Math.random(), c, w: 1, ...more });
+test('A/B test maths match known values', () => {
+  assert.ok(Math.abs(fisher(3, 4, 1, 4) - .4857) < .001); assert.ok(Math.abs(fisher(1, 10, 11, 14) - .00276) < .0001); assert.equal(fisher(5, 10, 5, 10), 1);
+  const [d, lo, hi] = difference(48, 80, 56, 70); assert.ok(Math.abs(d - .2) < 1e-9 && Math.abs(lo - .0524) < .001 && Math.abs(hi - .3339) < .001, [d, lo, hi].join()); assert.equal(needed(.6, .75), 150);
+});
 test('normal plane: last in, first out', () => {
   assert.equal(V.sail([p(0), p(1)], { t: 'N', route: [1, 0] }).back.length, 0);
   assert.equal(V.sail([p(1), p(0)], { t: 'N', route: [1, 0] }).back.length, 1);
