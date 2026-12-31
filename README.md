@@ -6,7 +6,7 @@ A one-tap puzzle about boarding a plane in the right order. **The last one in is
 
 | Playing level 9 | Cargo planes flip the rule | Passport stamps |
 |---|---|---|
-| ![Boarding travelers and dropping them over Paris, Cairo and New York](docs/play.gif) | ![A cargo plane at night](docs/store/ios/3-cargo.png) | ![Passport](docs/store/ios/4-passport.png) |
+| <img src="docs/play.gif" alt="Boarding travelers and dropping them over Paris, Cairo and New York" width="250"> | <img src="docs/store/ios/3-cargo.png" alt="A cargo plane at night" width="250"> | <img src="docs/store/ios/4-passport.png" alt="Passport" width="250"> |
 
 **[Play it in your browser](https://efegormus.github.io/chute-route/)**
 
