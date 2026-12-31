@@ -95,7 +95,18 @@ Fiyatı koda yazma. Oyun fiyatı mağazadan, oyuncunun kendi para biriminde okur
 
 ## 6. Database ne zaman gerekir?
 
-Şimdi gerekmiyor. İlerleme telefonda, satın alımlar mağazada duruyor, günün seferi tarihten üretiliyor. Gerekirse sıra şöyle: önce ölçüm (GameAnalytics veya Firebase Analytics), sonra bulut kaydı ve günlük sıralama (Firebase veya Supabase). Her biri gizlilik politikasını ve mağaza veri formlarını değiştirir.
+Bu oyun için ilk sürümde gerekmiyor. İlerleme telefonda, satın alımlar mağazada duruyor, günlük ve haftalık görevler tarihten üretiliyor. Büyük oyunların ise neredeyse hepsinde sunucu var, çünkü şu özellikler onsuz yapılamaz:
+
+| Özellik | Sunucu gerekir mi? |
+|---|---|
+| Bölümler, seri, sandık, günlük ve haftalık görev | Hayır |
+| Telefon değişince ilerlemenin gelmesi | Evet |
+| Gerçek oyuncularla sıralama ve yarış | Evet |
+| Takım, sohbet, can gönderme | Evet |
+| Mağaza güncellemesi olmadan bölüm veya etkinlik değiştirme | Evet |
+| Oyuncuların nerede bıraktığını toplu ölçme | Evet (hazır servis yeter) |
+
+Önerilen sıra: 1) oyuncu testi raporu, 2) hazır ölçüm servisi, 3) bulut kaydı ve günlük sıralama. Üçüncü adım için Supabase veya Firebase yeterli. Her biri gizlilik politikasını ve mağaza veri formlarını değiştirir.
 
 ## 7. Güncelleme çıkarma
 

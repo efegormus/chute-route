@@ -25,6 +25,7 @@ Tap the travelers to board them, then watch them parachute over Paris, Tokyo, Ca
 • A new daily flight, the same for everyone in the world
 • Ten city stamps to collect in your passport
 • Silly planes to unlock, from a bumblebee to a shark
+• Win streaks, crates and a new weekly task, all earned by playing
 • Unlimited undo, hints that really solve the level
 • Plays offline, with no ads and no accounts
 • Everything can be earned by playing. Two optional purchases just save time
