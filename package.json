@@ -1,13 +1,13 @@
 {
   "name": "chute-route",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Last in, first out. A one-tap puzzle about boarding a plane in the right order.",
   "scripts": {
     "start": "npx --yes serve www",
     "test": "node --test test/engine.test.mjs",
-    "test:ui": "python3 test/ui/bugs.py && python3 test/ui/edge.py && python3 test/ui/shop.py && python3 test/ui/playtest.py && python3 test/ui/stress.py",
+    "test:ui": "python3 test/ui/bugs.py && python3 test/ui/edge.py && python3 test/ui/shop.py && python3 test/ui/playtest.py && python3 test/ui/extras.py && python3 test/ui/stress.py",
     "levels": "node tools/build.mjs",
     "art": "python3 tools/store_art.py",
     "android": "node tools/native.mjs android",
@@ -22,6 +22,7 @@
     "@capacitor/core": "^8.7.2",
     "@capacitor/haptics": "^8.0.3",
     "@capacitor/ios": "^8.7.2",
+    "@capacitor/local-notifications": "^8.3.2",
     "@capacitor/preferences": "^8.0.2",
     "@capacitor/splash-screen": "^8.0.3",
     "@capgo/native-purchases": "^8.11.2"
