@@ -20,6 +20,7 @@ One plane. One door. Everyone wants out in a different city.
 Tap the travelers to board them, then watch them parachute over Paris, Tokyo, Cairo and more. There is just one catch: the last one in is the first one out. Board them in the wrong order and someone is stuck behind the crowd.
 
 • 40 levels, then endless flights
+• Nonstop: play for points and challenge a friend to the very same run
 • Sleeping cats, big suitcases, umbrellas, held hands and tight connections
 • Cargo planes that flip the rule: first in, first out
 • A new daily flight, the same for everyone in the world

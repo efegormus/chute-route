@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- Nonstop: one stop after another until a stop goes wrong, for points. Perfect flights in a row multiply them, up to ×5.
+- Challenge a friend with a link. They get the same travelers and the same planes, with no server and no account.
+- A new mission, Long haul.
+- Fixed: sound turned off in settings came back after a restart.
+
 ## 1.1.0
 
 - Helpers: a side door that lets everyone jump, and an extra seat. Earned, never sold.
