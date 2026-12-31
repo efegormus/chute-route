@@ -237,5 +237,20 @@
     return { q, f, cat };
   }
 
-  root.Engine = { start, play, can, moves, solve, sail, spare, free, weight, onPier, perfect, waiting, locked, front, ferry, rate, bot, rng, make };
+  /* Distance from the target difficulty. Levels that one simple trick solves are penalised. */
+  function miss(l, r, goal) { const e = Math.abs(rate(l, r, 50).win - goal); return e > .15 ? e : e + Math.max(0, rate(l, r, 40, 1).win - goal - .15); }
+  /* Stop k of a nonstop run. The seed decides everything, so two players with the same seed fly the same run.
+     It starts gently, then grows, loses spare seats and mixes in the twists. */
+  function leg(seed, k) {
+    const r = rng((seed * 7919 + k * 104729 + 17) >>> 0), goal = [.9, .8, .7, .6, .5, .42, .36, .3, .26][k] ?? Math.max(.12, .24 - (k - 9) * .02);
+    const mix = k < 3 ? {} : [{ bags: .2 }, { umb: .25 }, { car: 1 }, { cats: 1 }, { pairs: 1 }, { clock: 1 }, { car: 2, bags: .15 }, { cats: 2, umb: .2 }][Math.floor(r() * 8)];
+    const p = { colors: k < 3 ? 3 : k < 8 ? 4 : 5, trips: k < 1 ? 2 : k < 5 ? 3 : 4, route: k < 1 ? [2, 3] : k < 6 ? [3, 3] : [3, 4], cap: k < 2 ? [4, 4] : k < 6 ? [4, 5] : [5, 6], queues: k < 3 ? 3 : k < 9 ? 4 : 5, spare: k < 1 ? 2 : k < 7 ? 3 : 2, ...mix };
+    let best = null;
+    for (let i = 0; i < 400 && (i < 40 || !best); i++) { const l = make(p, r); if (!l) continue; const e = miss(l, r, goal); if (!best || e < best.e) best = { e, l }; if (e < .04) break; }
+    return best.l;
+  }
+  const POINTS = 10, TOP = 5; // a traveler is worth 10 points, times the perfect flights in a row, five at most
+  const score = (t, row) => (t.f ? t.stops.reduce((n, s) => n + s.off.length, 0) : 0) * POINTS * Math.min(TOP, Math.max(1, row));
+
+  root.Engine = { miss, leg, score, start, play, can, moves, solve, sail, spare, free, weight, onPier, perfect, waiting, locked, front, ferry, rate, bot, rng, make };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
