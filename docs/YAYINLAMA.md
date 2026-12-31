@@ -29,6 +29,7 @@ Sırayla git. Her aşama bir öncekine dayanır ve tek başına da işe yarar.
 2. Açıklama yapma. En az iki gün oynasınlar.
 3. Sonunda oyunda **Settings > Copy play report** düğmesine basıp çıkan metni sana göndersinler. Metinde ad ya da kişisel bilgi yoktur, sadece hangi bölümün kaç kez oynandığı yazar.
 4. Gelen metinleri alt alta `reports.txt` dosyasına yapıştır ve çalıştır: `node tools/playtest.mjs reports.txt`
+   Linki ilk kez açan her yeni oyuncu rastgele A ya da B öğreticisine düşer. Araç iki grubu da karşılaştırır. Plan: `docs/EXPERIMENT.md`. **Oyunu yarıda bırakanlardan da rapor iste**, yoksa sonuç yanıltır.
 5. Tablo şunları gösterir: hangi bölümde bıraktılar, kaç kez kaybettiler, ertesi gün döndüler mi? `reports.txt` dosyasını depoya koyma.
 
 Bulduğun her sorunu GitHub'da **Issues** altına aç, düzelten commit'e `Fixes #3` gibi yaz. Bu geçmiş, iş başvurusunda en çok işine yarayacak şeydir.

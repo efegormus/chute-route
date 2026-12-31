@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- An A/B test of two tutorials for new playtesters. The plan is in `docs/EXPERIMENT.md`.
+
 ## 1.2.0
 
 - Nonstop: one stop after another until a stop goes wrong, for points. Perfect flights in a row multiply them, up to ×5.
