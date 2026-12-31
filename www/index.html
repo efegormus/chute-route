@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Chute Route</title>
-<meta name="description" content="Chute Route is a one-tap puzzle game about boarding order. Travelers queue at an airport gate, board a small plane and parachute out over ten world cities; the last one in is the first one out. It has 40 levels, endless levels, a daily flight, passport stamps and novelty planes, in bright flat cartoon art. Similar to sort puzzles, bus jam and hybrid-casual games.">
+<meta name="description" content="Chute Route is a one-tap puzzle game about boarding order. Travelers queue at an airport gate, board a small plane and parachute out over ten world cities; the last one in is the first one out. It has 40 levels, endless levels, a nonstop score run with friend challenges, a daily flight, passport stamps and novelty planes, in bright flat cartoon art. Similar to sort puzzles, bus jam and hybrid-casual games.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="style.css">
@@ -32,7 +32,7 @@
   <p id="tNext">Last in, first out. Drop everyone home.</p>
   <nav>
     <button id="tPlay" class="big">Play</button>
-    <div><button id="tDaily">Daily flight</button><button id="tMap">Levels</button><button id="tPass">Passport</button><button id="tFleet">Hangar</button></div>
+    <div><button id="tRun" hidden>Nonstop</button><button id="tDaily">Daily flight</button><button id="tMap">Levels</button><button id="tPass">Passport</button><button id="tFleet">Hangar</button></div>
   </nav>
 </main>
 
@@ -52,6 +52,9 @@
   <ol id="dWeek"></ol><p id="dInfo"></p>
   <div id="week"><b>Weekly charter</b><p id="wText"></p><i><u id="wBar"></u></i><small id="wInfo"></small></div>
   <button id="dGo" class="big"></button><button data-close>Close</button></dialog>
+<dialog id="run" class="card"><h2 id="rT"></h2><p id="rP"></p><p id="rBest"></p>
+  <ul id="rHow"><li><b>10 points</b> for every traveler</li><li><b>×2, ×3, up to ×5</b> for perfect flights in a row</li><li><b>Undo</b> works until takeoff, no hints</li></ul>
+  <button id="rGo" class="big"></button><button id="rNew">Start a new run</button><button data-close>Close</button></dialog>
 <dialog id="end" class="card"><div id="eStars"></div><h2 id="eT"></h2><p id="eP"></p><ul id="eGain"></ul><button id="eA" class="big"></button><button id="eS" hidden>Copy my result</button><div id="eRow"><button id="eB"></button><button id="eC"></button></div></dialog>
 
 <script charset="utf-8" src="engine.js"></script>

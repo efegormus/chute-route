@@ -11,7 +11,7 @@ const STAR = '<svg viewBox="0 0 24 24"><path d="m12 2.4 2.9 6.2 6.8.8-5 4.7 1.3 
 
 /* ---------- Save ---------- */
 const KEY = 'chute-route-1';
-const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, log: {}, days: [], pt: false, items: {}, wind: 0, crates: 0, week: {}, remind: false, city: {}, stat: {}, done: {}, hap: true });
+const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, curR: null, log: {}, days: [], pt: false, items: {}, wind: 0, crates: 0, week: {}, remind: false, city: {}, stat: {}, done: {}, hap: true });
 /* A damaged save must never stop the game: keep every value of the right kind, replace the rest */
 const LV = 1, TOP = 2000; // LV: level file version; when it changes, half-played levels are dropped
 function tidy(o) {
@@ -21,7 +21,7 @@ function tidy(o) {
   if (!d.log || typeof d.log !== 'object' || Array.isArray(d.log)) d.log = {}; d.days = Array.isArray(d.days) ? d.days.filter(x => typeof x === 'string').slice(-60) : [];
   d.wind = int(d.wind, 0, 1e6, 0); d.crates = int(d.crates, 0, 1e6, 0); d.week = d.week && typeof d.week === 'object' && typeof d.week.id === 'string' ? { id: d.week.id, n: int(d.week.n, 0, 1e6, 0), got: d.week.got ? 1 : 0 } : {};
   d.open = int(d.open, 1, TOP, 1); d.skin = int(d.skin, 0, A.SKINS.length - 1, 0);
-  const half = c => c && typeof c === 'object' && c.v === LV && Number.isInteger(c.n) && c.n >= 0 && c.n < TOP && Array.isArray(c.path) ? c : null; d.cur = half(d.cur); if (d.cur && d.cur.day) d.cur = null; d.curD = half(d.curD);
+  const half = c => c && typeof c === 'object' && c.v === LV && Number.isInteger(c.n) && c.n >= 0 && c.n < TOP && Array.isArray(c.path) ? c : null; d.cur = half(d.cur); if (d.cur && d.cur.day) d.cur = null; d.curD = half(d.curD); { const c = half(d.curR), r = c && c.run; d.curR = r && int(r.seed, 1, 999999, 0) && int(r.k, 0, 9999, -1) >= 0 ? { ...c, run: { seed: int(r.seed, 1, 999999, 1), k: int(r.k, 0, 9999, 0), base: int(r.base, 0, 1e7, 0), row: int(r.row, 0, 1e5, 0), home: int(r.home, 0, 1e6, 0), goal: int(r.goal, 0, 1e7, 0), top: int(r.top, 0, 1e7, 0), got: Array.isArray(r.got) ? r.got.filter(x => typeof x === 'string').slice(0, 9) : [] } } : null; }
   return d;
 }
 let D = FRESH();
@@ -43,6 +43,7 @@ const MISSIONS = [
   { id: 'daily', name: 'Commuter', text: 'Finish the daily flight 3 days in a row', goal: 3, val: () => stat('streak') },
   { id: 'globe', name: 'Globetrotter', text: 'Earn a stamp in all 10 cities', goal: 10, val: () => A.CITIES.filter((c, i) => tier(i)).length },
   { id: 'clock', name: 'On the dot', text: 'Get 8 travelers with a clock home', goal: 8, val: () => stat('clock') },
+  { id: 'haul', name: 'Long haul', text: 'Score 1,000 in one nonstop run', goal: 1000, val: () => stat('run') },
   { id: 'legend', name: 'Sky legend', text: 'Bring 600 travelers home', goal: 600, val: () => stat('home') }
 ];
 const Shop = window.Shop, nextPlane = () => { const t = total(); return Shop.own.planes ? undefined : A.SKINS.find(k => k.need > t); };
@@ -69,8 +70,7 @@ function unpack(r) {
     f: r.f.map(x => ({ t: x[0], cap: +x[1], route: [...x.slice(3)].map(Number) })), cat: r.cat || r.q.map(() => 0)
   };
 }
-/* Distance from the target difficulty. Levels that one simple trick solves are penalised. */
-function miss(l, r, goal) { const e = Math.abs(V.rate(l, r, 50).win - goal); return e > .15 ? e : e + Math.max(0, V.rate(l, r, 40, 1).win - goal - .15); }
+const { miss } = V;
 function dailyLevel(day) {
   const n = +day.replace(/-/g, ''), r = V.rng(n), w = new Date(day + 'T12:00').getDay();
   const mix = [{ car: 2, bags: .2 }, { umb: .3 }, { cats: 2 }, { bags: .3 }, { pairs: 2 }, { car: 1, clock: 1 }, { clock: 2, cats: 1 }][w];
@@ -90,13 +90,26 @@ function levelAt(n) {
   return made[n] = best.l;
 }
 
+/* ---------- Nonstop ---------- */
+/* One stop after another until a stop is lost. The seed decides the whole run, so a link is enough to give a friend the same travelers and planes.
+   run: seed, k = stop, base = points before this stop, now = points so far, row = perfect flights in a row before this stop, home = travelers, goal = a friend's score, top = own best at the start */
+const SITE = 'https://efegormus.github.io/chute-route/', NONSTOP = 5; // open after level 5
+let run = null, dare = null;
+const num = n => n.toLocaleString('en-US'), newSeed = () => 1 + Math.floor(Math.random() * 999999), times = n => Math.min(5, Math.max(1, n));
+const readDare = () => { const m = /^#fly=(\d{1,6})-(\d{1,7})$/.exec(location.hash); if (m && +m[1]) dare = { seed: +m[1], goal: +m[2] }; return !!m; };
+const startRun = (seed, goal) => { run = { seed, k: 0, base: 0, now: 0, row: 0, home: 0, goal: goal || 0, top: stat('run'), got: [] }; begin(0, 'run'); };
+const again = () => day === 'run' ? startRun(run.seed, run.goal) : begin(no, day);
+function runHud() { $('hName').innerHTML = num(run.now) + ' points<small>Stop ' + (run.k + 1) + (st && st.row > 1 ? ', next ×' + times(st.row + 1) : '') + (run.goal > run.now ? ', beat ' + num(run.goal) : '') + '</small>'; }
+/* Points for one flight. Passing the friend's score or the own best is worth a cheer, once. */
+function runScore(r) { const n = V.score(r.ev.trip, r.s.row), was = run.now; run.now += n; run.gain = n; run.cheer = run.goal && was <= run.goal && run.now > run.goal ? 'You passed ' + num(run.goal) + '!' : run.top && was <= run.top && run.now > run.top ? 'New personal best!' : ''; best('run', run.now); }
+
 /* ---------- State ---------- */
 let mode = 'title', no = 0, day = null, lv = null, st = null, hist = [], path = [], hinted = false, hint = null, losses = {}, busy = false, gen = 0, spd = 1;
 let T = 0, theme = 0, scr = 0, cam = 1, isles = [], acts = new Map(), parts = [], toast = null, shown = 0, catGo = [], say = [], nextJump = 1, jid = 100, homeN = 0, undone = false;
 const F = { x: 0, f: null, full: 0, dy: 0, door: 0, alt: 0, spin: .15, tilt: 0 }; // the plane on screen
 let side = false; // phone on its side: the buttons move next to the board, so the board can be bigger
 let W, HH, K = 1, dpr = 1, X0, X1, VH, Y = {}, cache = {};
-const world = (n, d) => { theme = d ? new Date(d + 'T12:00').getDay() % 4 : Math.floor(n / 10) % 4; A.useSet(theme > 1 ? 1 : 0); Sound.setChapter(theme); };
+const world = (n, d) => { theme = d === 'run' ? (run.seed + run.k) % 4 : d ? new Date(d + 'T12:00').getDay() % 4 : Math.floor(n / 10) % 4; A.useSet(theme > 1 ? 1 : 0); Sound.setChapter(theme); };
 
 function resize() {
   W = Math.max(1, innerWidth); HH = Math.max(1, innerHeight); dpr = Math.min(2.5, devicePixelRatio || 1); K = Math.min(W / 400, HH / 760, 1.5); side = HH < 560 && W > HH * 1.3; if (side) K = Math.min(HH / 610, W / 900); VH = HH / K; X0 = 200 - W / 2 / K; X1 = 200 + W / 2 / K;
@@ -165,7 +178,7 @@ function mood() {
 /* Playtest log: per level how often it was started, won, lost, undone, hinted, and for how many seconds. It stays on this device.
    Opening the game once at #playtest adds a button in Settings that copies it, so testers can send it to you. tools/playtest.mjs reads the reports. */
 let since = null;
-const note = (k, n) => { if (mode !== 'play') return; const id = day ? 'd' : String(no + 1), r = D.log[id] = D.log[id] || {}; r[k] = (r[k] || 0) + (n ?? 1); };
+const note = (k, n) => { if (mode !== 'play') return; const id = day ? day === 'run' ? 'r' : 'd' : String(no + 1), r = D.log[id] = D.log[id] || {}; r[k] = (r[k] || 0) + (n ?? 1); };
 const clockOut = () => { if (since !== null) note('t', Math.round(T - since)); since = null; };
 if (location.hash === '#playtest') D.pt = true;
 { const d = today(); if (!D.days.includes(d)) { D.days.push(d); save(); } }
@@ -176,7 +189,7 @@ function title() {
   Object.assign(F, { x: 0, dy: 0, door: 0, alt: 1, spin: 1, tilt: 0, trip: null, pos: null, at: -1, full: 5, f: { t: 'N', cap: 5, route: [0] } });
   [2, 0, 1, 3, 4].forEach((c, i) => acts.set(i, { p: { c, id: i + 2, w: 1 }, sp: 'plane', x: A.deckX(F.f, [1, 1, 1, 1, 1].map(() => ({ w: 1 })))[i], y: -35, z: 0, sc: 1, rev: 1, mood: i % 2 ? 'happy' : '' }));
   isles = []; for (let i = -2; i < 5; i++) isles.push({ c: (i + 8) % 5, x: scr + 210 + i * 250, n: 0 });
-  $('tDaily').classList.toggle('new', !D.daily[today()]); { let n = D.open - 1; for (let i = 0; i < D.open; i++) if (!D.stars[i]) { n = i; break; } if (D.cur && D.cur.v === LV) n = D.cur.n; $('tPlay').textContent = D.open > 1 || D.cur ? 'Play level ' + (n + 1) : 'Play'; const np = nextPlane(); $('tNext').textContent = D.open < 2 || !np ? 'Last in, first out. Drop everyone home.' : np.need - total() + (np.need - total() > 1 ? ' more stars' : ' more star') + ' for ' + np.name; } $('title').hidden = false; $('hud').hidden = $('tools').hidden = true; resize();
+  $('tRun').hidden = D.open <= NONSTOP && !stat('run'); $('tRun').classList.toggle('new', !D.seen.nonstop); $('tRun').innerHTML = 'Nonstop' + (stat('run') ? '<small>Best ' + num(stat('run')) + '</small>' : ''); $('tDaily').classList.toggle('new', !D.daily[today()]); { let n = D.open - 1; for (let i = 0; i < D.open; i++) if (!D.stars[i]) { n = i; break; } if (D.cur && D.cur.v === LV) n = D.cur.n; $('tPlay').textContent = D.open > 1 || D.cur ? 'Play level ' + (n + 1) : 'Play'; const np = nextPlane(); $('tNext').textContent = D.open < 2 || !np ? 'Last in, first out. Drop everyone home.' : np.need - total() + (np.need - total() > 1 ? ' more stars' : ' more star') + ' for ' + np.name; } $('title').hidden = false; $('hud').hidden = $('tools').hidden = true; resize();
 }
 /* Walking away from a lost level ends the tailwind. Going back a few moves and winning keeps it. */
 let lifted = 0;
@@ -184,17 +197,17 @@ function broke() { if (mode === 'play' && st && st.over === 'lose' && !day) { D.
 function begin(n, daily, cur) {
   clockOut(); broke();
   const replay = cur && cur.path;
-  gen++; tws = []; mode = 'play'; no = n; day = daily || null; lv = daily ? made[daily] ||= dailyLevel(daily) : levelAt(n); lifted = daily ? 0 : cur ? cur.g || 0 : lift(); if (lifted) lv = { ...lv, f: lv.f.map((f, i) => i >= lv.f.length - lifted && f.cap < 7 ? { ...f, cap: f.cap + 1, x: 1 } : f) }; st = V.start(lv); hist = []; path = []; hinted = !!(cur && cur.h); hint = null; busy = false; spd = 1; parts = []; isles = []; catGo = []; toast = null; hover = -1;
-  world(n, daily); cam = 0; cx.v = 0; acts = new Map();
+  gen++; tws = []; mode = 'play'; no = n; day = daily || null; lv = daily === 'run' ? V.leg(run.seed, run.k) : daily ? made[daily] ||= dailyLevel(daily) : levelAt(n); lifted = daily ? 0 : cur ? cur.g || 0 : lift(); if (lifted) lv = { ...lv, f: lv.f.map((f, i) => i >= lv.f.length - lifted && f.cap < 7 ? { ...f, cap: f.cap + 1, x: 1 } : f) }; st = V.start(lv); if (daily === 'run') { st.row = run.row; run.now = run.base; } hist = []; path = []; hinted = !!(cur && cur.h); hint = null; busy = false; spd = 1; parts = []; isles = []; catGo = []; toast = null; hover = -1;
+  world(n, daily); cam = 0; cx.v = 0; if (daily === 'run' && run.k && !replay && !RM) { cam = 1; camSet(0, .7); } acts = new Map();
   for (const q of lv.q) for (const p of q) acts.set(p.id, { p, x: 0, y: 0, z: 0, sc: 1, rev: p.u ? 0 : 1, sp: 'gone', walk: 0, mood: '', sh: 0 });
-  if (replay) for (const m of replay) { if (!m || !(m.h || m.s || m.o || lv.q[m.q] || st.bench[m.b])) break; const r = V.play(st, m); if (r.why || r.s.over) break; hist.push(st); path.push(m); st = streakUp(r); }
-  $('title').hidden = true; $('hud').hidden = $('tools').hidden = false; $('hName').innerHTML = daily ? 'Daily flight' : 'Level ' + (n + 1) + (n % 10 === 9 ? '<small>Very hard</small>' : (n < N ? HARD.includes(n) : n % 10 === 4 || n % 10 === 8) ? '<small>Hard</small>' : '');
+  if (replay) for (const m of replay) { if (!m || !(m.h || m.s || m.o || lv.q[m.q] || st.bench[m.b])) break; const r = V.play(st, m); if (r.why || r.s.over) break; hist.push(st); path.push(m); st = streakUp(r); if (daily === 'run' && r.ev.trip) { hist = []; runScore(r); } }
+  $('title').hidden = true; $('hud').hidden = $('tools').hidden = false; if (daily === 'run') runHud(); else $('hName').innerHTML = daily ? 'Daily flight' : 'Level ' + (n + 1) + (n % 10 === 9 ? '<small>Very hard</small>' : (n < N ? HARD.includes(n) : n % 10 === 4 || n % 10 === 8) ? '<small>Hard</small>' : '');
   Object.assign(F, { f: V.ferry(st), x: X0 - 420, dy: 0, door: 0, alt: 0, spin: .15, tilt: 0, full: V.weight(st.deck), trip: null, pos: null, at: -1 }); shown = V.spare(st); homeN = st.home; undone = !!(cur && cur.x);
   layout(); place(0); tw(F, { x: 0 }, RM ? 0 : .7, 'out'); if (!replay || !replay.length) for (const a of acts.values()) if (a.sp === 'quay') { a.sc = 0; const d = .1 + (a.y - Y.q) / 900 + (a.x / 2600); wait(d).then(() => tw(a, { sc: 1 }, .32, 'back')); }
   since = T; if (!replay || !replay.length) note('s'); store(); say = replay && replay.length ? [] : intro(n, daily); showSay(); buttons();
 }
 /* A half-played story level and the daily are kept apart */
-const keep = v => { if (day) D.curD = v; else D.cur = v; };
+const keep = v => { if (day === 'run') { if (v || !st || st.over !== 'win') D.curR = v && { ...v, run: { ...run } }; } /* a won stop already saved the next one */ else if (day) D.curD = v; else D.cur = v; };
 const store = () => { if (mode === 'play' && !day && !path.length && D.cur && D.cur.n !== no && D.cur.path.length) return save(); /* only looking: keep the other half-played level */ keep(mode === 'play' && !st.over ? { n: no, day, path, h: hinted, x: undone, g: lifted, v: LV } : null); save(); };
 /* Each twist is explained once, with its picture, wherever the player first meets it (skipping ahead and the daily included) */
 const LESSON = {
@@ -213,16 +226,17 @@ function intro(n, daily) {
     6: ['The red button takes off before the plane is full. Every empty seat costs a life, though.'],
     20: ['Welcome to five new cities!']
   }[n] || []).slice();
-  for (const k in LESSON) { const [lvl, pic, text] = LESSON[k]; if (has[k] && !D.seen['t_' + k] && D.open <= lvl + 1) { D.seen['t_' + k] = 1; out.push({ text, pic }); } }
+  for (const k in LESSON) { const [lvl, pic, text] = LESSON[k]; if (has[k] && !D.seen['t_' + k] && (D.open <= lvl + 1 || daily === 'run' && D.open <= lvl + 5)) { D.seen['t_' + k] = 1; out.push({ text, pic }); } }
+  if (daily === 'run' && !D.seen.run) { D.seen.run = 1; if (D.open < 2) out.unshift('Hi, I’m Captain Gus! The route at the top shows which city comes first.', 'One rule: last in, first out! So board the last city first and keep the door free for the first one.'); out.push('Nonstop! We fly until a stop goes wrong. Undo works until takeoff, so check the badges before the plane is full.'); }
   if (!daily && !D.seen.help && (have('door') || have('seat'))) { D.seen.help = 1; out.push('You have helpers now, at the top right. Side door: for one flight everyone can jump, whatever the order. Extra seat: this plane gets one more seat.'); }
   if (lifted && !D.seen.wind) { D.seen.wind = 1; out.push('You have a tailwind! Three wins in a row give you an extra life, five give you two. It lasts until you leave a lost level.'); }
   return out;
 }
-function showSay() { $('say').hidden = !say.length; if (say.length) { $('live').textContent = $('sayT').textContent = say[0].text || say[0]; $('sayB').textContent = say.length > 1 ? 'Next' : 'Got it'; } else if (mode === 'play' && !st.over) { if (no === 0 && !day) guide(); else if (!hist.length) tell(lifted ? 'Tailwind: +' + lifted + (lifted > 1 ? ' lives. ' : ' life. ') + 'Get all ' + acts.size + ' home.' : 'Goal: get all ' + acts.size + ' travelers home in ' + lv.f.length + ' flights.', 3); $('live').textContent = (hist.length || no === 0 && !day ? '' : toast.s + ' ') + status(); } }
+function showSay() { $('say').hidden = !say.length; if (say.length) { $('live').textContent = $('sayT').textContent = say[0].text || say[0]; $('sayB').textContent = say.length > 1 ? 'Next' : 'Got it'; } else if (mode === 'play' && !st.over) { if (no === 0 && !day) guide(); else if (day === 'run') { if (!path.length) tell(run.k ? 'Stop ' + (run.k + 1) + '. Get all ' + acts.size + ' home.' : run.goal ? 'Same run as your friend. Beat ' + num(run.goal) + '!' : 'Get everyone home. Perfect flights in a row multiply your points.', 2.6); } else if (!hist.length) tell(lifted ? 'Tailwind: +' + lifted + (lifted > 1 ? ' lives. ' : ' life. ') + 'Get all ' + acts.size + ' home.' : 'Goal: get all ' + acts.size + ' travelers home in ' + lv.f.length + ' flights.', 3); $('live').textContent = (hist.length || !toast || no === 0 && !day ? '' : toast.s + ' ') + status(); } }
 const nextSay = () => { say.shift(); Sound.play('tap'); showSay(); };
 function guide() { const r = V.solve(st); hint = r && r[0] || null; }
 function buttons() {
-  const p = mode === 'play' && !busy && st && !st.over; document.body.classList.toggle('fly', mode === 'play' && busy); $('bUndo').disabled = !(mode === 'play' && st && hist.length && (busy ? st.over !== 'win' : !st.over)); $('bHint').disabled = !p; $('bHorn').disabled = !p;
+  const p = mode === 'play' && !busy && st && !st.over; document.body.classList.toggle('fly', mode === 'play' && busy); $('bUndo').disabled = !(mode === 'play' && st && hist.length && (busy ? st.over !== 'win' : !st.over)); $('bHint').disabled = !p; $('bHorn').disabled = !p; $('bHint').hidden = day === 'run';
   for (const k in HELP) { const b = $(k === 'door' ? 'bDoor' : 'bSeat'), n = have(k); b.hidden = !!day || !(D.seen.help || n); b.disabled = !p; b.classList.toggle('none', !n); b.querySelector('b').textContent = n; b.setAttribute('aria-label', (k === 'door' ? 'Side door' : 'Extra seat') + ', ' + n + ' left'); }
   $('bHorn').style.animation = p && (hint && hint.h || !V.moves(st).length) ? 'bob .7s ease-in-out infinite' : '';
 }
@@ -250,7 +264,7 @@ function act(m) {
     else { shake(m.b !== undefined ? st.bench[m.b] : V.front(st, m.q)); tell('Not enough seats. You can take off now.'); }
     return;
   }
-  hist.push(st); path.push(m); const old = st; st = streakUp(r); hint = null; buzz(8);
+  hist.push(st); path.push(m); const old = st; st = streakUp(r); hint = null; buzz(8); if (day === 'run' && r.ev.trip) { hist = []; runScore(r); }
   if (st.over === 'win') award(); // before the last flight is shown, so closing the game mid-air cannot lose the win
   const ev = r.ev;
   if (ev.board) {
@@ -264,7 +278,7 @@ function act(m) {
 /* Perfect flights in a row, carried on the state so undo and resume keep it right */
 function streakUp(r) { const c = r.ev.trip, s = r.s; if (c) { s.row = !c.back.length && (V.perfect(c) || s.over === 'win') ? (s.row || 0) + 1 : 0; best('row', s.row); } return s; }
 /* No one can board: either leave with empty seats, or that would already lose the level */
-const stranded = () => tell(V.spare(st) < V.free(st) ? 'Nobody can board, and leaving now loses. Undo a move.' : 'Nobody else can board. Take off now.', 3.2);
+const stranded = () => tell(V.spare(st) < V.free(st) ? day === 'run' && !hist.length ? 'Nobody can board. Taking off ends the run.' : 'Nobody can board, and leaving now loses. Undo a move.' : 'Nobody else can board. Take off now.', 3.2);
 /* For screen readers: where things stand and who is at the front of each line */
 const status = () => st.home + ' of ' + acts.size + ' home. Next route: ' + V.ferry(st).route.map(c => A.STOPS[c].name).join(', ') + '. Front of each line: ' + lv.q.map((q, i) => V.locked(st, i) ? 'sleeping cat' : V.front(st, i) ? A.STOPS[V.front(st, i).c].name : 'empty').join(', ') + '.';
 async function board(a, x, f, delay, n) {
@@ -299,7 +313,9 @@ async function trip(ev, old) {
   }
   F.at = 9; const last = st.over === 'win', n = st.row || 0;
   await wait(last ? .75 : combo ? .45 : .05); if (!ok()) return;
-  if (!t.back.length && (n || last)) { tell(last ? 'Everyone made it!' : n > 1 ? n + ' perfect flights in a row!' : 'Perfect flight!', 1.3); Sound.play('combo', n); for (let i = 0; i < Math.min(3, n); i++) wait(i * .12).then(() => ok() && confetti()); for (const a of acts.values()) if (a.sp === 'world') a.hop = 1; }
+  if (day === 'run') runHud();
+  if (!t.back.length && (n || last)) { tell(day === 'run' ? run.cheer || '+' + num(run.gain) + (times(n) > 1 ? ', perfect ×' + times(n) + '!' : ' points') : last ? 'Everyone made it!' : n > 1 ? n + ' perfect flights in a row!' : 'Perfect flight!', 1.3); Sound.play('combo', n); for (let i = 0; i < Math.min(3, n); i++) wait(i * .12).then(() => ok() && confetti()); for (const a of acts.values()) if (a.sp === 'world') a.hop = 1; }
+  if (t.back.length && day === 'run' && run.gain) tell(run.cheer || '+' + num(run.gain) + ' points', 1.3);
   if (t.back.length) { // land and let the stuck ones off at the lounge
     tw(pos, { v: pos.v + 460 }, .8, 'io'); tw(F, { alt: 0 }, .75, 'io').then(() => ok() && dust()); await camSet(0, .78); if (!ok()) return; F.door = 0; F.spin = .15;
     for (const p of t.back) { const a = acts.get(p.id), P = planePos(), s = spot(p); a.x = P.x + a.x * P.s; a.y = P.y + a.y * P.s; a.sp = 'quay'; a.busy = 1; Sound.play('undo'); tw(a, { x: s.x, y: s.y }, .36, 'io', 46).then(() => { a.busy = 0; a.sq = 1; tw(a, { sq: 0 }, .3, 'out'); }); await wait(.13); if (!ok()) return; }
@@ -346,7 +362,7 @@ function unboard(p) {
 /* How many moves back was the level still winnable? */
 function rescue() { let k = 0; for (let i = hist.length - 1; i >= 0; i--) { k++; if (V.solve(hist[i], { nodes: 60000 })) break; } return k; }
 function askHint() {
-  if (busy || mode !== 'play' || st.over) return; if (say.length) return nextSay();
+  if (day === 'run' || busy || mode !== 'play' || st.over) return; if (say.length) return nextSay();
   const r = V.solve(st, { nodes: 220000 }); Sound.play('tap');
   if (r === null) { const k = rescue(); return tell('No way to win from here. Undo ' + k + (k > 1 ? ' moves.' : ' move.'), 3.5); } if (!r) return tell('No hint found from here. Undo a few moves.', 3);
   note('h'); const free = no === 0 && !day, first = !hinted && !free; hinted = hinted || !free; hint = r[0]; store(); buttons(); // the tutorial points anyway, so a hint there costs nothing
@@ -357,18 +373,51 @@ let stamps = [], gain = null, lastPath = [], won = 0;
 const lossKey = () => day || no;
 /* Settles a win: stars, stamps, missions. Cats and cargo flights are counted from the final path, so undoing and repeating a flight cannot count twice */
 function award() {
+  if (day === 'run') return runWin();
   const sp = V.spare(V.start(lv)), all = lv.q.flat(); let n = st.waste === 0 ? 3 : st.waste <= Math.ceil(sp / 2) ? 2 : 1; if (hinted) n = Math.min(2, n); won = n; lastPath = path.slice();
   gain = { stars: Math.max(0, n - ((day ? D.daily[day] : D.stars[no]) || 0)), t0: total(), done: [] }; bump('home', all.length); bump('clock', all.filter(p => p.d).length); if (!undone && !day && no > 4) bump('clean');
   bump('cats', lv.cat.filter(k => k && k < st.f).length); let s = V.start(lv); for (const m of path) { const r = V.play(s, m), t = r.ev.trip; s = r.s; if (t && t.f.t === 'C' && !t.back.length && (V.perfect(t) || s.over === 'win')) bump('cargo'); }
   const first = day && !D.daily[day]; if (day) { D.daily[day] = Math.max(D.daily[day] || 0, n); best('streak', streak()); } else { D.stars[no] = Math.max(D.stars[no] || 0, n); D.open = Math.max(D.open, no + 2); } delete losses[lossKey()];
   if (!day) D.wind++;
-  gain.open = []; if (!day) while (Object.keys(D.stars).length >= (D.crates + 1) * CRATE) { const o = crate(D.crates++); for (const k in o) give(k, o[k]); gain.open.push('Crate opened: ' + gifts(o)); }
+  gain.open = []; if (!day) { if (Object.keys(D.stars).length && D.open > NONSTOP && !D.seen.nonOpen) { D.seen.nonOpen = 1; if (no === NONSTOP - 1) gain.open.push('New on the title screen: Nonstop, a run for points'); } } if (!day) while (Object.keys(D.stars).length >= (D.crates + 1) * CRATE) { const o = crate(D.crates++); for (const k in o) give(k, o[k]); gain.open.push('Crate opened: ' + gifts(o)); }
   if (first) { give('door', 1); gain.open.push('Daily gift: ' + gifts({ door: 1 })); }
+  tally(all);
+}
+/* What every win counts towards, whatever the mode: weekly charter, passport stamps, missions */
+function tally(all) {
   { const w = charter(); let perfect = 0, s = V.start(lv); for (const m of path) { const r = V.play(s, m), t = r.ev.trip; s = r.s; if (t && !t.back.length && (V.perfect(t) || s.over === 'win')) perfect++; } D.week.n += w.flights ? perfect : all.filter(p => p.c === w.c).length; if (!D.week.got && D.week.n >= w.goal) { D.week.got = 1; for (const k in w.prize) give(k, w.prize[k]); gain.open.push('Weekly charter done: ' + gifts(w.prize)); } }
   stamps = []; for (const p of all) { const c = A.STOPS[p.c].id, t0 = tier(c); D.city[c] = (D.city[c] || 0) + 1; if (tier(c) > t0) stamps.push(c); }
   for (const m of MISSIONS) if (!D.done[m.id] && m.val() >= m.goal) { D.done[m.id] = 1; gain.done.push(m); }
 }
+/* A finished stop: bank the points and set up the next one before the last flight is even shown */
+function runWin() {
+  const all = lv.q.flat(); gain = { stars: 0, t0: total(), done: [], open: [] }; bump('home', all.length); bump('clock', all.filter(p => p.d).length); tally(all);
+  for (const c of stamps) run.got.push('New ' + TIER[tier(c)] + ' stamp: ' + A.CITIES[c].name); for (const m of gain.done) run.got.push('Mission done: ' + m.name + ', +3 stars'); run.got.push(...gain.open);
+  run.done = run.home + all.length; D.curR = { n: 0, day, path: [], v: LV, run: { ...run, k: run.k + 1, base: run.now, row: st.row, home: run.done } };
+}
+function runCard() {
+  const A1 = $('eA'), B = $('eB'), C = $('eC'), beat = run.goal && run.now > run.goal, rec = run.now > run.top, home = run.home + st.home, m = MISSIONS.find(m => m.id === 'haul'), rows = run.got.slice(0, 4).map(t => `<li>${STAR}<span>${t}</span></li>`);
+  if (!D.done.haul && stat('run') >= m.goal) { D.done.haul = 1; save(); rows.unshift(`<li>${STAR}<span>Mission done: ${m.name}, +3 stars</span></li>`); }
+  $('eStars').innerHTML = `<b class="score">${num(run.now)}</b>`; $('eT').textContent = beat ? 'You beat ' + num(run.goal) + '!' : rec && run.top ? 'New best!' : 'End of the run';
+  const short = (a, b) => num(a) + (a > 1 ? ' points' : ' point') + ' short of ' + b; $('eP').textContent = run.k + (run.k === 1 ? ' stop' : ' stops') + ' cleared, ' + home + (home === 1 ? ' traveler' : ' travelers') + ' home. ' + (run.goal && !beat ? short(run.goal + 1 - run.now, 'beating your friend.') : !rec && run.top ? short(run.top + 1 - run.now, 'a new best.') : rec && run.top ? 'Your old best was ' + num(run.top) + '.' : '');
+  $('eGain').innerHTML = rows.join(''); $('eGain').hidden = !rows.length; $('eS').hidden = !run.now; $('eS').textContent = beat ? 'Send it back' : 'Challenge a friend';
+  A1.textContent = run.goal && !beat ? 'Try again' : 'New run'; A1.onclick = () => { shut(); run.goal && !beat ? again() : startRun(newSeed()); }; B.textContent = run.goal && !beat ? 'New run' : 'Same run'; B.onclick = () => { shut(); run.goal && !beat ? startRun(newSeed()) : startRun(run.seed, beat ? run.goal : 0); }; C.textContent = 'Home'; C.onclick = () => { shut(); title(); };
+  if (rec || beat) { Sound.play('win'); for (let i = 0; i < 4; i++) wait(i * .2).then(confetti); } ended = true; $('end').showModal(); A1.focus();
+}
+const dareText = () => 'I scored ' + num(run.now) + ' nonstop in Chute Route. You get the same travelers and the same planes. Can you beat me?\n' + SITE + '#fly=' + run.seed + '-' + run.now;
+function openRun() {
+  Sound.play('tap'); const c = D.curR, on = c && c.v === LV, d = dare, top = stat('run'); D.seen.nonstop = 1; save();
+  $('rT').textContent = d ? 'You’re challenged!' : 'Nonstop'; $('rP').textContent = d ? 'A friend scored ' + num(d.goal) + '. You get the same travelers and the same planes. Can you beat it?' : 'Stop after stop, until one goes wrong. How far can you get?';
+  $('rBest').textContent = top ? 'Your best: ' + num(top) : 'No score yet'; $('rGo').textContent = d ? 'Accept' : on ? 'Continue at stop ' + (c.run.k + 1) : 'Take off'; $('rNew').hidden = d || !on;
+  $('rGo').onclick = () => { shut(); Sound.play('takeoff'); if (d) { dare = null; return startRun(d.seed, d.goal); } if (on) { run = c.run; run.now = run.base; begin(0, 'run', c); } else startRun(newSeed()); };
+  $('rNew').onclick = () => { shut(); Sound.play('takeoff'); startRun(newSeed()); }; $('run').showModal(); $('rGo').focus();
+}
+$('tRun').onclick = openRun; $('run').addEventListener('close', () => { if (dare && mode === 'title') { dare = null; } });
 function finish() {
+  if (day === 'run') {
+    const my = gen, win = st.over === 'win'; note(win ? 'w' : 'l'); clockOut(); if (!win) { D.curR = null; Sound.play('lose'); } save();
+    return void setTimeout(() => { if (my !== gen) return; if (!win) return runCard(); Object.assign(run, { k: run.k + 1, base: run.now, row: st.row, home: run.done }); begin(0, 'run'); }, win ? 650 : 700);
+  }
   const win = st.over === 'win', my = gen; note(win ? 'w' : 'l'); clockOut(); save(); if (win) { Sound.play('win'); for (let i = 0; i < 5; i++) setTimeout(() => my === gen && confetti(), i * 220); } else { losses[lossKey()] = (losses[lossKey()] || 0) + 1; Sound.play('lose'); }
   setTimeout(() => my === gen && endCard(win, win ? won : 0), win ? 950 : 500);
 }
@@ -390,7 +439,7 @@ function endCard(win, n) {
     { const w = charter(), c = Object.keys(D.stars).length % CRATE, cell = (name, v, max) => `<div><b>${name}</b><small>${v}</small><i><u style="width:${Math.min(100, max * 100)}%"></u></i></div>`; if (!day) rows.push('<li class="chips">' + cell('Tailwind', D.wind >= 5 ? '+2 lives' : D.wind >= 3 ? '+1 life' : D.wind + ' of 3 wins', D.wind / (D.wind < 3 ? 3 : 5)) + cell('Next crate', c + ' of ' + CRATE + ' levels', c / CRATE) + cell('This week', D.week.got ? 'Done' : D.week.n + ' of ' + w.goal, D.week.got ? 1 : D.week.n / w.goal) + '</li>'); }
     if (np) { const from = Math.max(0, ...A.SKINS.filter(k => k.need < np.need).map(k => k.need)), pc = v => Math.max(0, Math.min(100, (v - from) / (np.need - from) * 100)); rows.push(`<li class="np"><canvas width="240" height="130"></canvas><span>${np.need - total()} more ${np.need - total() > 1 ? 'stars' : 'star'} for ${np.name}<i><u style="width:${pc(gain.t0)}%" data-w="${pc(total())}"></u></i></span></li>`); }
     $('eGain').innerHTML = rows.join(''); $('eGain').hidden = false; const pc = $('eGain').querySelector('canvas'); if (pc) { const x = pc.getContext('2d'); x.scale(.6, .6); x.translate(200, 190); A.plane(x, { t: 'N', cap: 5 }, np, A.THEMES[0], 1, { full: 0 }); } const u = $('eGain').querySelector('.np u'); if (u) setTimeout(() => u.style.width = u.dataset.w + '%', 500);
-    $('eS').hidden = !day; A1.textContent = more ? 'Next level' : 'Home'; A1.onclick = () => { shut(); more ? begin(no + 1) : title(); };
+    $('eS').hidden = !day; $('eS').textContent = 'Copy my result'; A1.textContent = more ? 'Next level' : 'Home'; A1.onclick = () => { shut(); more ? begin(no + 1) : title(); };
     B.textContent = 'Play again'; B.onclick = () => { shut(); begin(no, day); }; C.textContent = skin ? 'Hangar' : stamps.length ? 'Passport' : 'Levels'; C.onclick = () => { const s = stamps.length; shut(); title(); skin ? openFleet() : s ? openPass() : openMap(); };
   } else {
     $('eGain').hidden = $('eS').hidden = true; $('eStars').innerHTML = '<canvas width="240" height="240"></canvas>'; const c = $('eStars').firstChild.getContext('2d'); c.translate(125, 214); c.scale(3, 3); A.gull(c, 1); const early = st.f < lv.f.length;
@@ -405,6 +454,7 @@ const copy = async (txt, box) => { try { await navigator.clipboard.writeText(txt
 $('sRep').onclick = async () => { const ok = await copy('CHUTE1 ' + JSON.stringify({ days: D.days, open: D.open, log: D.log }), $('set')); $('sRep').textContent = ok ? 'Copied. Send it to the developer.' : 'Copying is blocked here'; setTimeout(() => $('sRep').textContent = 'Copy play report', 2600); };
 /* Spoiler-free daily result to paste anywhere: one square per flight */
 $('eS').onclick = async () => {
+  if (day === 'run') { const t = dareText(), was = $('eS').textContent; if (navigator.share) try { await navigator.share({ text: t }); return; } catch (e) { if (e.name === 'AbortError') return; } const ok = await copy(t, $('end')); $('eS').textContent = ok ? 'Copied. Send it to a friend!' : 'Copying is blocked here'; return void setTimeout(() => { if (day === 'run') $('eS').textContent = was; }, 2200); }
   let s = V.start(lv), t = ''; for (const m of lastPath) { const r = V.play(s, m); s = r.s; if (r.ev && r.ev.trip) t += r.ev.trip.back.length ? '🟨' : '🟩'; } const n = D.daily[day] || 0, txt = 'Chute Route, daily flight ' + day + '\n' + t + ' ' + '★'.repeat(n) + '☆'.repeat(3 - n); let ok = false;
   ok = await copy(txt, $('end'));
   $('eS').textContent = ok ? 'Copied. Paste it anywhere!' : 'Copying is blocked here'; setTimeout(() => $('eS').textContent = 'Copy my result', 2200);
@@ -450,6 +500,7 @@ const SCENES = [
   ['Lives', 'A stuck traveler flies back and costs a life. So does every empty seat when you take off early. Run out and someone stays behind.', x => { for (let i = 0; i < 3; i++) at(x, 105 + i * 56, 84, 2.6, g => { if (i === 2) g.globalAlpha = .28; A.life(g, 0, 0, 8); }); }],
   ['Helpers', 'Every five new levels open a crate. Side door: everyone can jump on that flight, whatever the order. Extra seat: one more seat on that plane.', x => { for (const [px, c, id] of [[95, 4, 3], [225, 1, 4]]) at(x, px, 150, 1.05, g => { A.chute(g, c, 1, 1, id); A.person(g, { c, id, w: 1 }, { t: 1, mood: 'happy', shadow: 0 }); }); at(x, 160, 128, 1, g => { rr(g, -26, -34, 52, 34, 3, '#C98A4B'); rr(g, -30, -44, 60, 13, 3, '#E2A868'); rr(g, -6, -44, 12, 44, 0, '#EE4B42'); }); }],
   ['Tailwind', 'Win three levels in a row and the next one gives you an extra life. Win five and you get two. Leaving a lost level ends it.', x => { at(x, 190, 122, .62, g => A.plane(g, { t: 'N', cap: 5 }, A.SKINS[0], A.THEMES[0], 1, { full: 0, gear: 0 })); for (const [a, b, l] of [[18, 52, 44], [8, 74, 40], [22, 96, 36]]) line(x, [a, b, a + l, b], 5, '#fff'); }],
+  ['Nonstop', 'Opens after level 5. Stop after stop, until one goes wrong. Each traveler is worth 10 points, and perfect flights in a row multiply that, up to ×5. Undo works until takeoff. Send your run to a friend and they get the same one.', x => { x.fillStyle = '#16294D'; x.textAlign = 'center'; x.font = "46px 'Paytone One'"; x.fillText('1,240', 160, 84); x.font = "24px 'Paytone One'"; ['×1', '×2', '×3', '×4', '×5'].forEach((t, i) => { x.globalAlpha = .4 + i * .15; x.fillStyle = i === 4 ? '#EE4B42' : '#16294D'; x.fillText(t, 60 + i * 50, 126); }); x.globalAlpha = 1; x.textAlign = 'start'; }],
   ['What you earn', 'Three stars: nobody flies back and no hints. Stars unlock new planes. Travelers fill your passport with stamps, and missions pay extra stars.', x => { at(x, 215, 122, .62, g => A.plane(g, { t: 'N', cap: 4 }, A.SKINS[3], A.THEMES[0], 1, { full: 0 })); at(x, 55, 88, 1, g => A.stamp(g, 1, 38, 3)); }]
 ];
 function openHow() {
@@ -465,8 +516,8 @@ Sound.on.s = D.s; Sound.on.m = D.m;
 if (D.remind && window.Native) Native.remind(true); // move the reminders on: someone who played today hears nothing until tomorrow
 let sure = 0; // time of the first tap; a double tap is one tap
 $('sWipe').onclick = () => { if (sure && Date.now() - sure < 600) return; if (!sure) { sure = Date.now(); $('sWipe').textContent = 'Tap again to erase everything'; setTimeout(() => { sure = 0; $('sWipe').textContent = 'Reset progress'; }, 3500); return; } try { localStorage.removeItem(KEY); } catch (e) {} D = { ...FRESH(), s: D.s, m: D.m, hap: D.hap, fast: D.fast }; save(); shut(); sure = 0; $('sWipe').textContent = 'Reset progress'; title(); };
-$('sRe').onclick = () => { shut(); begin(no, day); };
-$('tSet').onclick = $('bSet').onclick = e => { $('sRe').hidden = mode !== 'play'; $('sBack').hidden = !Shop.on; $('sRep').hidden = !D.pt; $('sRem').closest('label').hidden = !(window.Native && Native.reminders); Sound.play('tap'); $('set').showModal(); }; $('bMap').onclick = () => { Sound.play('tap'); title(); openMap(); };
+$('sRe').onclick = () => { shut(); again(); };
+$('tSet').onclick = $('bSet').onclick = e => { $('sRe').hidden = mode !== 'play'; $('sRe').textContent = day === 'run' ? 'Restart this run' : 'Restart level'; $('sBack').hidden = !Shop.on; $('sRep').hidden = !D.pt; $('sRem').closest('label').hidden = !(window.Native && Native.reminders); Sound.play('tap'); $('set').showModal(); }; $('bMap').onclick = () => { Sound.play('tap'); const r = day === 'run'; title(); if (!r) openMap(); };
 $('bDoor').onclick = () => help('door'); $('bSeat').onclick = () => help('seat'); $('bUndo').onclick = undo; $('bHint').onclick = askHint; $('bHorn').onclick = () => act({ h: 1 }); $('sayB').onclick = nextSay;
 $('tPlay').onclick = () => { Sound.wake(); Sound.play('takeoff'); const c = D.cur; if (c && !c.day && c.v === LV) return begin(c.n, null, c); let n = D.open - 1; for (let i = 0; i < D.open; i++) if (!D.stars[i]) { n = i; break; } begin(n); };
 function openDaily() {
@@ -623,8 +674,11 @@ function frame(now) {
 
 /* ---------- Start ---------- */
 addEventListener('resize', resize); document.addEventListener('visibilitychange', () => { if (!document.hidden) $('tDaily').classList.toggle('new', !D.daily[today()]); });
-title(); requestAnimationFrame(frame); if (document.fonts) document.fonts.ready.then(() => { cache = {}; });
+title(); requestAnimationFrame(frame);
+/* A challenge link: #fly=seed-score */
+const dared = () => { if (!readDare()) return; history.replaceState(null, '', location.pathname + location.search); if (dare) { shut(); if (mode !== 'title') title(); openRun(); } }; dared(); addEventListener('hashchange', dared);
+ if (document.fonts) document.fonts.ready.then(() => { cache = {}; });
 /* Android back button: close what's open, then leave the level, then the app. Returns false when there is nothing left to close. */
 const back = () => { const d = [...document.querySelectorAll('dialog[open]')].pop(); if (d) { if (d.id === 'end') { shut(); title(); } else d.close(); return true; } if (mode === 'play') { title(); return true; } return false; };
-window.__game = { back, get st() { return st; }, get busy() { return busy; }, get mode() { return mode; }, get lv() { return lv; }, get acts() { return acts; }, get hinted() { return hinted; }, act, begin, undo, V, seatXY(i) { const P = planePos(), a = acts.get(st.deck[i].id); return [(P.x + a.x * P.s - X0) * K, (P.y - 60 * P.s) * K]; } };
+window.__game = { back, get st() { return st; }, get busy() { return busy; }, get mode() { return mode; }, get lv() { return lv; }, get run() { return run; }, startRun, get acts() { return acts; }, get hinted() { return hinted; }, act, begin, undo, V, seatXY(i) { const P = planePos(), a = acts.get(st.deck[i].id); return [(P.x + a.x * P.s - X0) * K, (P.y - 60 * P.s) * K]; } };
 }

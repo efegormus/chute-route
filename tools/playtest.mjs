@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 const all = fs.readFileSync(process.argv[2], 'utf8').split(/\r?\n/).map(l => l.trim()).filter(l => l.includes('CHUTE1 ')).map(l => JSON.parse(l.slice(l.indexOf('CHUTE1 ') + 7)));
 if (!all.length) throw Error('No reports found. Each one starts with CHUTE1.');
-const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '-', rows = [], levels = [...new Set(all.flatMap(r => Object.keys(r.log)))].filter(k => k !== 'd').map(Number).sort((a, b) => a - b);
+const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '-', rows = [], levels = [...new Set(all.flatMap(r => Object.keys(r.log)))].filter(k => k !== 'd' && k !== 'r').map(Number).sort((a, b) => a - b);
 for (const n of levels) {
   const r = all.map(p => p.log[n]).filter(x => x && x.s), sum = k => r.reduce((a, x) => a + (x[k] || 0), 0), won = r.filter(x => x.w).length;
   const quit = all.filter(p => p.log[n] && p.log[n].s && !p.log[n].w && !Object.keys(p.log).some(k => +k > n && p.log[k].s)).length;
