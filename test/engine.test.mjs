@@ -16,6 +16,21 @@ test('a missed flight limit loses the level', () => {
   let s = V.start({ q: [[p(0)], [p(0, { d: 1 })]], f: [{ t: 'N', cap: 1, route: [0] }, { t: 'N', cap: 2, route: [0] }], cat: [0, 0] });
   s = V.play(s, { q: 0 }).s; assert.equal(s.over, 'lose'); assert.equal(s.late, 1);
 });
+test('extra seat adds one seat to this plane only, and undo restores it', () => {
+  const lv = { q: [[p(0), p(0), p(0)]], f: [{ t: 'N', cap: 2, route: [0] }, { t: 'N', cap: 2, route: [0] }], cat: [0] }, a = V.start(lv), b = V.play(a, { s: 1 }).s;
+  assert.equal(V.ferry(b).cap, 3); assert.equal(b.lv.f[1].cap, 2); assert.equal(V.spare(b), V.spare(a) + 1); assert.equal(V.ferry(a).cap, 2); assert.equal(lv.f[0].cap, 2);
+});
+test('side door lets everyone jump once, whatever the order', () => {
+  let s = V.start({ q: [[p(1), p(0), p(2)]], f: [{ t: 'N', cap: 2, route: [1, 0] }, { t: 'N', cap: 2, route: [2] }], cat: [0] });
+  s = V.play(s, { o: 1 }).s; assert.equal(V.play(s, { o: 1 }).why, 'open'); s = V.play(s, { q: 0 }).s; s = V.play(s, { q: 0 }).s; assert.equal(s.home, 2); assert.equal(s.bench.length, 0); assert.ok(!V.ferry(s).o);
+  assert.equal(V.play(V.start({ q: [[p(3)]], f: [{ t: 'N', cap: 1, route: [1] }], cat: [0] }), { o: 1 }).s.over, null);
+});
+test('gift seats never make three stars impossible, on any level', () => {
+  window.LEVELS.forEach((r, i) => { const lv = unpack(r); for (const n of [1, 2]) { const g = { ...lv, f: lv.f.map((f, k) => k >= lv.f.length - n ? { ...f, cap: f.cap + 1, x: 1 } : f) }; let s = V.start(g); const path = V.solve(s); assert.ok(path, 'level ' + (i + 1)); for (const m of path) s = V.play(s, m).s; assert.equal(s.waste, 0, 'level ' + (i + 1)); } });
+});
+test('hints know about an open side door', () => {
+  const lv = { q: [[p(1)], [p(0)], [p(1)]], f: [{ t: 'N', cap: 3, route: [1, 0] }], cat: [0, 0, 0] }; let s = V.play(V.start(lv), { o: 1 }).s; for (const q of [0, 1]) s = V.play(s, { q }).s; const path = V.solve(s); assert.ok(path); for (const m of path) s = V.play(s, m).s; assert.equal(s.over, 'win'); assert.equal(s.waste, 0);
+});
 test('all 40 levels can be won without anyone flying back', () => {
   assert.equal(window.LEVELS.length, 40);
   window.LEVELS.forEach((r, i) => { let s = V.start(unpack(r)); for (const m of V.solve(s)) s = V.play(s, m).s; assert.equal(s.over, 'win', 'level ' + (i + 1)); assert.equal(s.waste, 0, 'level ' + (i + 1)); });

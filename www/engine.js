@@ -17,6 +17,8 @@
   const ferry = s => s.lv.f[s.f];
   const weight = a => { let n = 0; for (const p of a) n += p.w; return n; };
   const free = s => (ferry(s) ? ferry(s).cap - weight(s.deck) : 0);
+  /* Empty seats that count as waste. Gift seats (x: tailwind, extra seat) may stay empty, so a gift can never cost a star */
+  const empty = s => Math.max(0, free(s) - (ferry(s).x || 0));
   const locked = (s, i) => (s.lv.cat && s.lv.cat[i] ? Math.max(0, s.lv.cat[i] - s.f) : 0);
   const front = (s, i) => s.lv.q[i][s.heads[i]];
 
@@ -35,9 +37,11 @@
 
   /* Flies the route: who jumps at each stop, who is stuck inside */
   function sail(deck, f) {
-    const d = deck.slice(), stops = [];
+    let d = deck.slice(); const stops = [];
     for (const c of f.route) {
-      const off = [];
+      let off = [];
+      if (f.o) { off = d.filter(p => p.c === c); d = d.filter(p => p.c !== c); } // side door open: nobody is in anybody's way
+      else
       while (d.length && (f.t === 'C' ? d[0] : d[d.length - 1]).c === c) off.push(f.t === 'C' ? d.shift() : d.pop());
       stops.push({ c, off });
     }
@@ -47,6 +51,7 @@
   /* Seats taken by everyone who would fly back. Same rule as sail, without building the stop list: the solver asks this constantly */
   function stuck(d, f) {
     let a = 0, b = d.length, n = 0;
+    if (f.o) { for (const p of d) if (!f.route.includes(p.c)) n += p.w; return n; }
     for (const c of f.route) if (f.t === 'C') { while (a < b && d[a].c === c) a++; } else while (b > a && d[b - 1].c === c) b--;
     for (; a < b; a++) n += d[a].w;
     return n;
@@ -68,10 +73,12 @@
     return { who, from };
   }
 
-  /* Moves: {q:i} from a queue, {b:i} from the lounge, {h:1} take off now */
+  /* Moves: {q:i} from a queue, {b:i} from the lounge, {h:1} take off now, {s:1} extra seat, {o:1} side door */
   function can(s, m) {
     if (s.over || !ferry(s)) return { why: 'over' };
     if (m.h) return { ok: 1 };
+    if (m.s) return ferry(s).cap < 7 ? { ok: 1 } : { why: 'big' };
+    if (m.o) return ferry(s).o ? { why: 'open' } : { ok: 1 };
     if (m.b !== undefined) {
       const p = s.bench[m.b];
       return !p ? { why: 'empty' } : p.w > free(s) ? { why: 'seat' } : { who: [p], from: ['b'] };
@@ -83,6 +90,9 @@
     const g = can(s0, m);
     if (g.why) return { s: s0, why: g.why, other: g.other };
     const s = copy(s0), ev = {};
+    if (m.s || m.o) { // helpers change only the plane at the gate, in this state's own copy of the level, so undo just works
+      s.lv = { ...s.lv, f: s.lv.f.map((f, i) => i !== s.f ? f : m.s ? { ...f, cap: f.cap + 1, x: (f.x || 0) + 1 } : { ...f, o: 1 }) }; ev.help = 1; return { s, ev };
+    }
     if (!m.h) {
       ev.board = g.who; ev.from = g.from;
       if (m.b !== undefined) s.bench.splice(m.b, 1); else for (const i of g.from) s.heads[i]++;
@@ -97,7 +107,7 @@
     ev.trip = { f, n: s.f, deck: s.deck.slice(), ...r };
     const back = weight(r.back);
     s.home += s.deck.length - r.back.length;
-    s.waste += back + (left || back ? free(s) : 0);
+    s.waste += back + (left || back ? empty(s) : 0);
     s.bench.push(...r.back);
     s.deck = [];
     s.f++;
@@ -132,10 +142,10 @@
         if (++nodes > limit) return false;
         const lost = s.waste + stuck(s.deck, ferry(s));
         if (lost > cap) return false;
-        const k = key(s);
+        const k = key(s) + '|' + s.waste; // with gift seats two routes to the same board can differ in waste
         if (dead.has(k)) return false;
         const list = moves(s);
-        if (lost + free(s) <= cap) list.push({ h: 1 });
+        if (lost + empty(s) <= cap) list.push({ h: 1 });
         for (const m of list) {
           path.push(m);
           if (go(play(s, m).s)) return true;
@@ -175,6 +185,9 @@
     for (let i = 0; i < n; i++) { const s = bot(level, rnd, skill ?? 0.8); if (s.over === 'win') { win++; if (!s.waste) clean++; } }
     return { win: win / n, clean: clean / n };
   }
+
+  /* A perfect flight: full (gift seats aside) and nobody came back */
+  const perfect = t => !t.back.length && weight(t.deck) >= t.f.cap - (t.f.x || 0);
 
   function rng(a) {
     return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -224,5 +237,5 @@
     return { q, f, cat };
   }
 
-  root.Engine = { start, play, can, moves, solve, sail, spare, free, weight, onPier, waiting, locked, front, ferry, rate, bot, rng, make };
+  root.Engine = { start, play, can, moves, solve, sail, spare, free, weight, onPier, perfect, waiting, locked, front, ferry, rate, bot, rng, make };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
