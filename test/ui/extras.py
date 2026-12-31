@@ -11,6 +11,7 @@ def main(b):
     pg.evaluate("""async()=>{const o=__game,W=ms=>new Promise(r=>setTimeout(r,ms)),cv=document.getElementById('c');let k=0;while(!o.st.over&&k++<200){while(o.busy){cv.dispatchEvent(new PointerEvent('pointerdown',{clientX:5,clientY:300}));await W(20)}if(o.st.over)break;const ms=o.V.moves(o.st),bad=ms.find(m=>{const s=o.V.play(o.st,m).s;return s.over!=='win'&&o.V.solve(s)===null});o.act(bad||ms[0]||{h:1})}while(!document.getElementById('end').open)await W(40)}"""); lost = pg.evaluate('__game.st.over')
     if lost == 'lose': check('losing warns about the tailwind', 'tailwind' in pg.inner_text('#eP')); pg.click('#eB'); pg.wait_for_timeout(300); check('restarting a lost level ends the tailwind', saved(pg)['wind'] == 0)
     else: print('note: this level could not be lost, tailwind loss not checked')
+    m = page(b, {'s': False, 'm': False}); check('sound stays off after a restart', m.evaluate('!Sound.on.s && !Sound.on.m'))
     s = page(b, {'open': 3}); days = [s.evaluate(DAY, n) for n in range(12)]
     for name, played, want in [('today only', [0], '1 '), ('one missed day is forgiven', [0, 1, 3, 4], '4'), ('two missed days in a row end it', [0, 1, 4, 5], '2'), ('a second gap within a week ends it', [0, 2, 4, 5], '2')]:
         q = page(b, {'open': 3, 'items': {'door': 2}, 'daily': {days[n]: 3 for n in played}}); q.click('#tDaily'); q.wait_for_timeout(200); t = q.inner_text('#dInfo'); check('streak: ' + name, want in t if len(played) > 1 else 'tomorrow' in t, t)

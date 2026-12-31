@@ -461,7 +461,8 @@ $('tHow').onclick = $('sHow').onclick = () => { Sound.play('tap'); openHow(); };
 $('tPass').onclick = () => { Sound.play('tap'); openPass(); };
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => { Sound.play('tap'); b.closest('dialog').close(); };
 for (const [i, k] of [['sSnd', 's'], ['sMus', 'm'], ['sFast', 'fast'], ['sHap', 'hap'], ['sRem', 'remind']]) { $(i).checked = D[k]; $(i).onchange = e => { D[k] = e.target.checked; save(); if (k === 's' || k === 'm') Sound.set(k, D[k]); if (k === 'remind') Native.remind(D.remind, true).then(ok => { if (!ok) { D.remind = e.target.checked = false; save(); } }); }; }
-if (D.remind && window.Native) Native.remind(true); // move the reminders on: someone who played today hears nothing until tomorrow Sound.on.s = D.s; Sound.on.m = D.m;
+Sound.on.s = D.s; Sound.on.m = D.m;
+if (D.remind && window.Native) Native.remind(true); // move the reminders on: someone who played today hears nothing until tomorrow
 let sure = 0; // time of the first tap; a double tap is one tap
 $('sWipe').onclick = () => { if (sure && Date.now() - sure < 600) return; if (!sure) { sure = Date.now(); $('sWipe').textContent = 'Tap again to erase everything'; setTimeout(() => { sure = 0; $('sWipe').textContent = 'Reset progress'; }, 3500); return; } try { localStorage.removeItem(KEY); } catch (e) {} D = { ...FRESH(), s: D.s, m: D.m, hap: D.hap, fast: D.fast }; save(); shut(); sure = 0; $('sWipe').textContent = 'Reset progress'; title(); };
 $('sRe').onclick = () => { shut(); begin(no, day); };
