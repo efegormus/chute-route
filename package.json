@@ -7,7 +7,7 @@
   "scripts": {
     "start": "npx --yes serve www",
     "test": "node --test test/engine.test.mjs",
-    "test:ui": "python3 test/ui/bugs.py && python3 test/ui/edge.py && python3 test/ui/shop.py && python3 test/ui/playtest.py && python3 test/ui/extras.py && python3 test/ui/nonstop.py && python3 test/ui/stress.py",
+    "test:ui": "python3 test/ui/bugs.py && python3 test/ui/edge.py && python3 test/ui/shop.py && python3 test/ui/playtest.py && python3 test/ui/abtest.py && python3 test/ui/extras.py && python3 test/ui/nonstop.py && python3 test/ui/stress.py",
     "levels": "node tools/build.mjs",
     "art": "python3 tools/store_art.py",
     "android": "node tools/native.mjs android",

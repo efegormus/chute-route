@@ -11,7 +11,7 @@ const STAR = '<svg viewBox="0 0 24 24"><path d="m12 2.4 2.9 6.2 6.8.8-5 4.7 1.3 
 
 /* ---------- Save ---------- */
 const KEY = 'chute-route-1';
-const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, curR: null, log: {}, days: [], pt: false, items: {}, wind: 0, crates: 0, week: {}, remind: false, city: {}, stat: {}, done: {}, hap: true });
+const FRESH = () => ({ stars: {}, skin: 0, s: true, m: true, fast: false, open: 1, daily: {}, seen: {}, cur: null, curD: null, curR: null, log: {}, days: [], pt: false, ab: '', items: {}, wind: 0, crates: 0, week: {}, remind: false, city: {}, stat: {}, done: {}, hap: true });
 /* A damaged save must never stop the game: keep every value of the right kind, replace the rest */
 const LV = 1, TOP = 2000; // LV: level file version; when it changes, half-played levels are dropped
 function tidy(o) {
@@ -20,6 +20,7 @@ function tidy(o) {
   for (const [k, hi] of [['stars', 3], ['daily', 3], ['seen', 1e9], ['city', 1e9], ['stat', 1e9], ['done', 1], ['items', 999]]) { const m = {}; if (d[k] && typeof d[k] === 'object') for (const i in d[k]) { const v = int(d[k][i], 1, hi, 0); if (v) m[i] = v; } d[k] = m; }
   if (!d.log || typeof d.log !== 'object' || Array.isArray(d.log)) d.log = {}; d.days = Array.isArray(d.days) ? d.days.filter(x => typeof x === 'string').slice(-60) : [];
   d.wind = int(d.wind, 0, 1e6, 0); d.crates = int(d.crates, 0, 1e6, 0); d.week = d.week && typeof d.week === 'object' && typeof d.week.id === 'string' ? { id: d.week.id, n: int(d.week.n, 0, 1e6, 0), got: d.week.got ? 1 : 0 } : {};
+  if (d.ab !== 'A' && d.ab !== 'B') d.ab = '';
   d.open = int(d.open, 1, TOP, 1); d.skin = int(d.skin, 0, A.SKINS.length - 1, 0);
   const half = c => c && typeof c === 'object' && c.v === LV && Number.isInteger(c.n) && c.n >= 0 && c.n < TOP && Array.isArray(c.path) ? c : null; d.cur = half(d.cur); if (d.cur && d.cur.day) d.cur = null; d.curD = half(d.curD); { const c = half(d.curR), r = c && c.run; d.curR = r && int(r.seed, 1, 999999, 0) && int(r.k, 0, 9999, -1) >= 0 ? { ...c, run: { seed: int(r.seed, 1, 999999, 1), k: int(r.k, 0, 9999, 0), base: int(r.base, 0, 1e7, 0), row: int(r.row, 0, 1e5, 0), home: int(r.home, 0, 1e6, 0), goal: int(r.goal, 0, 1e7, 0), top: int(r.top, 0, 1e7, 0), got: Array.isArray(r.got) ? r.got.filter(x => typeof x === 'string').slice(0, 9) : [] } } : null; }
   return d;
@@ -172,7 +173,7 @@ function place(d) {
 }
 function mood() {
   if (!st || !V.ferry(st)) return; const b = V.sail(st.deck, V.ferry(st)).back;
-  for (const p of st.deck) { const a = acts.get(p.id), m = b.includes(p) ? 'sad' : ''; if (m && a.mood !== 'sad') { a.note = .9; Sound.play('stuck'); if (!busy && (D.seen.off || 0) < 4) { D.seen.off = (D.seen.off || 0) + 1; tell(V.ferry(st).route.includes(p.c) ? 'Their way out is blocked! Tap them to step off.' : 'This plane skips their city. Tap them to step off.', 3.4); } } a.mood = m; a.ok = !b.includes(p); }
+  for (const p of st.deck) { const a = acts.get(p.id), m = b.includes(p) ? 'sad' : ''; if (m && a.mood !== 'sad') { a.note = .9; Sound.play('stuck'); if (!busy && (D.seen.off || 0) < 4) { D.seen.off = (D.seen.off || 0) + 1; if (V.ferry(st).route.includes(p.c) && D.ab === 'B' && !day && !D.seen.rule) { D.seen.miss = 1; setTimeout(rule, 0); } else tell(V.ferry(st).route.includes(p.c) ? 'Their way out is blocked! Tap them to step off.' : 'This plane skips their city. Tap them to step off.', 3.4); } } a.mood = m; a.ok = !b.includes(p); }
 }
 
 /* Playtest log: per level how often it was started, won, lost, undone, hinted, and for how many seconds. It stays on this device.
@@ -180,7 +181,8 @@ function mood() {
 let since = null;
 const note = (k, n) => { if (mode !== 'play') return; const id = day ? day === 'run' ? 'r' : 'd' : String(no + 1), r = D.log[id] = D.log[id] || {}; r[k] = (r[k] || 0) + (n ?? 1); };
 const clockOut = () => { if (since !== null) note('t', Math.round(T - since)); since = null; };
-if (location.hash === '#playtest') D.pt = true;
+/* A/B test (docs/EXPERIMENT.md): new playtesters are split at random. A reads the rule before the first level, B meets it at the first mistake. Everyone else plays A. */
+if (location.hash === '#playtest') { if (!D.ab && D.open === 1 && !Object.keys(D.log).length) D.ab = Math.random() < .5 ? 'A' : 'B'; D.pt = true; save(); }
 { const d = today(); if (!D.days.includes(d)) { D.days.push(d); save(); } }
 
 /* ---------- Flow ---------- */
@@ -218,6 +220,8 @@ const LESSON = {
   car: [25, 4, 'Meet the cargo plane! You board at the nose and jump from the tail. So here it’s first in, first out.'],
   clock: [30, 5, 'Tight connection! The clock shows how many flights that traveler has left. Get them home in time.']
 };
+const RULE = 'Someone’s way out was blocked. One rule: last in, first out! Whoever leaves first should board last.';
+function rule() { if (D.ab !== 'B' || day || mode !== 'play' || st.over || !D.seen.miss || D.seen.rule) return; D.seen.rule = 1; say = [RULE]; showSay(); save(); }
 function intro(n, daily) {
   const all = lv.q.flat(), has = { bags: all.some(p => p.w > 1), umb: all.some(p => p.u), cats: lv.cat.some(x => x), pairs: all.some(p => p.l), car: lv.f.some(f => f.t === 'C'), clock: all.some(p => p.d) }, out = daily ? [] : ({
     0: ['Hi, I’m Captain Gus! Look at the route at the top. We fly to Tokyo first, then Cairo.', 'One rule: last in, first out! So board the Cairo travelers first and keep the door free for Tokyo.'],
@@ -226,6 +230,7 @@ function intro(n, daily) {
     6: ['The red button takes off before the plane is full. Every empty seat costs a life, though.'],
     20: ['Welcome to five new cities!']
   }[n] || []).slice();
+  if (D.ab === 'B' && !daily) { if (n === 0) out.splice(0, 2, 'Hi, I’m Captain Gus! Tap a traveler to board. Get everyone home!'); if (n === 1) out.splice(0, 1); if (D.seen.miss && !D.seen.rule) { D.seen.rule = 1; out.unshift(RULE); } }
   for (const k in LESSON) { const [lvl, pic, text] = LESSON[k]; if (has[k] && !D.seen['t_' + k] && (D.open <= lvl + 1 || daily === 'run' && D.open <= lvl + 5)) { D.seen['t_' + k] = 1; out.push({ text, pic }); } }
   if (daily === 'run' && !D.seen.run) { D.seen.run = 1; if (D.open < 2) out.unshift('Hi, I’m Captain Gus! The route at the top shows which city comes first.', 'One rule: last in, first out! So board the last city first and keep the door free for the first one.'); out.push('Nonstop! We fly until a stop goes wrong. Undo works until takeoff, so check the badges before the plane is full.'); }
   if (!daily && !D.seen.help && (have('door') || have('seat'))) { D.seen.help = 1; out.push('You have helpers now, at the top right. Side door: for one flight everyone can jump, whatever the order. Extra seat: this plane gets one more seat.'); }
@@ -316,6 +321,7 @@ async function trip(ev, old) {
   if (day === 'run') runHud();
   if (!t.back.length && (n || last)) { tell(day === 'run' ? run.cheer || '+' + num(run.gain) + (times(n) > 1 ? ', perfect ×' + times(n) + '!' : ' points') : last ? 'Everyone made it!' : n > 1 ? n + ' perfect flights in a row!' : 'Perfect flight!', 1.3); Sound.play('combo', n); for (let i = 0; i < Math.min(3, n); i++) wait(i * .12).then(() => ok() && confetti()); for (const a of acts.values()) if (a.sp === 'world') a.hop = 1; }
   if (t.back.length && day === 'run' && run.gain) tell(run.cheer || '+' + num(run.gain) + ' points', 1.3);
+  if (t.back.length && !day) D.seen.miss = 1;
   if (t.back.length) { // land and let the stuck ones off at the lounge
     tw(pos, { v: pos.v + 460 }, .8, 'io'); tw(F, { alt: 0 }, .75, 'io').then(() => ok() && dust()); await camSet(0, .78); if (!ok()) return; F.door = 0; F.spin = .15;
     for (const p of t.back) { const a = acts.get(p.id), P = planePos(), s = spot(p); a.x = P.x + a.x * P.s; a.y = P.y + a.y * P.s; a.sp = 'quay'; a.busy = 1; Sound.play('undo'); tw(a, { x: s.x, y: s.y }, .36, 'io', 46).then(() => { a.busy = 0; a.sq = 1; tw(a, { sq: 0 }, .3, 'out'); }); await wait(.13); if (!ok()) return; }
@@ -332,7 +338,7 @@ async function trip(ev, old) {
     }
   }
   F.pos = null; busy = false; spd = 1; homeN = st.home; buttons();
-  if (st.over) finish(); else if (no === 0 && !day) guide();
+  if (st.over) finish(); else { if (no === 0 && !day) guide(); rule(); }
   if (!st.over) { $('live').textContent = status(); if (!V.moves(st).length) stranded(); }
 }
 /* Out of the door, chute open, down to the island */
@@ -351,7 +357,7 @@ function rewind(k) {
   const old = tws; tws = []; for (const t of old) t.res(); hint = null; say = []; $('say').hidden = true; toast = null; catGo = []; isles = []; busy = false; spd = 1; cam = 0; cx.v = 0;
   for (const a of acts.values()) Object.assign(a, { busy: 0, sc: 1, sq: 0, walk: 0, z: 0, hop: 0, sh: 0, note: 0, ch: 0 });
   Object.assign(F, { f: V.ferry(st), full: V.weight(st.deck), door: 0, dy: 0, x: 0, trip: null, pos: null, at: -1, alt: 0, spin: .15, tilt: 0 }); shown = V.spare(st); homeN = st.home; undone = true; Sound.play('undo');
-  if (cut || o.f !== st.f) { F.x = -30; tw(F, { x: 0 }, .3, 'out'); } place(.2); store(); buttons(); if (no === 0 && !day) guide();
+  if (cut || o.f !== st.f) { F.x = -30; tw(F, { x: 0 }, .3, 'out'); } place(.2); store(); buttons(); if (no === 0 && !day) guide(); rule();
 }
 const undo = () => rewind(1); // a win is final, rewind refuses it
 /* Tap someone on board: they and everyone who boarded after them go back where they came from */
@@ -451,7 +457,7 @@ function endCard(win, n) {
   ended = true; $('end').showModal(); A1.focus();
 }
 const copy = async (txt, box) => { try { await navigator.clipboard.writeText(txt); return true; } catch (e) { const a = document.createElement('textarea'); a.value = txt; box.append(a); a.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} a.remove(); return ok; } };
-$('sRep').onclick = async () => { const ok = await copy('CHUTE1 ' + JSON.stringify({ days: D.days, open: D.open, log: D.log }), $('set')); $('sRep').textContent = ok ? 'Copied. Send it to the developer.' : 'Copying is blocked here'; setTimeout(() => $('sRep').textContent = 'Copy play report', 2600); };
+$('sRep').onclick = async () => { const ok = await copy('CHUTE1 ' + JSON.stringify({ ab: D.ab, days: D.days, open: D.open, log: D.log }), $('set')); $('sRep').textContent = ok ? 'Copied. Send it to the developer.' : 'Copying is blocked here'; setTimeout(() => $('sRep').textContent = 'Copy play report', 2600); };
 /* Spoiler-free daily result to paste anywhere: one square per flight */
 $('eS').onclick = async () => {
   if (day === 'run') { const t = dareText(), was = $('eS').textContent; if (navigator.share) try { await navigator.share({ text: t }); return; } catch (e) { if (e.name === 'AbortError') return; } const ok = await copy(t, $('end')); $('eS').textContent = ok ? 'Copied. Send it to a friend!' : 'Copying is blocked here'; return void setTimeout(() => { if (day === 'run') $('eS').textContent = was; }, 2200); }
