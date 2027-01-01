@@ -1,0 +1,3 @@
+# Count the game itself as the main language, not its test scripts
+test/** linguist-documentation
+tools/** linguist-documentation
